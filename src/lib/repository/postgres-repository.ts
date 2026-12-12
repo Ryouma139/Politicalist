@@ -1,0 +1,1097 @@
+// Supabase（PostgreSQL）版のリポジトリ。スキーマは supabase/migrations/、設計は docs/database.md。
+// サーバーから接続プーラー経由で直接 SQL を実行する（service_role 相当の postgres ロール。RLS は適用されない）。
+// そのため、ここでは「公開中のものだけを返す」などの絞り込みを SQL 側で必ず行う。
+
+import type { PendingQuery, Row, Sql, TransactionSql } from "postgres";
+import { attentionSeries, classifyTrend, weekOverWeek } from "@/lib/attention";
+import { blockingRule, monthKey } from "@/lib/billing";
+import { citizenInterests } from "@/lib/citizen-interest";
+import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
+import {
+  COMMENT_STATUSES,
+  COMMENT_TRANSITIONS,
+  InvalidTransitionError,
+  WORK_STATUSES,
+  WORK_TRANSITIONS,
+} from "@/lib/moderation";
+import type {
+  AdminComment,
+  AdminCommentQuery,
+  AdminWorkQuery,
+  Category,
+  CategoryId,
+  Comment,
+  CommentModeration,
+  CommentStatus,
+  CreatorPermission,
+  CreatorWithStats,
+  DailyMetrics,
+  Feature,
+  IssueDetail,
+  IssueWithStats,
+  KeyStat,
+  ModerationAction,
+  NewWorkInput,
+  NewsItem,
+  Paginated,
+  Poll,
+  Source,
+  User,
+  Work,
+  WorkModeration,
+  WorkQuery,
+  WorkStatus,
+  WorkType,
+  WorkWithRelations,
+} from "@/lib/types";
+import { PaymentRequiredError, type Repository } from "./types";
+
+type Db = Sql | TransactionSql;
+
+const WORK_TYPES: WorkType[] = ["one-panel", "four-panel", "illustration", "column", "video"];
+/** 注目度の日次データの日数。日本時間の「昨日」までの30日（今日の分は日次集計がまだのため含めない） */
+const METRIC_DAYS = 30;
+const periodInterval = { "24h": "1 day", "1w": "7 days", "1m": "30 days", "1y": "365 days" } as const;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** URL やフォームから来た ID。UUID でなければ DB に問い合わせずに「見つからない」扱いにする */
+const isUuid = (id: string) => UUID_RE.test(id);
+
+const iso = (d: Date | string) => (d instanceof Date ? d : new Date(d)).toISOString();
+
+/** ILIKE の % と _ をそのままの文字として扱う */
+const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+class NotFoundError extends Error {
+  constructor(what: string) {
+    super(`${what} not found`);
+    this.name = "NotFoundError";
+  }
+}
+
+// ---- DB の行 ----
+
+interface IssueRow {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  description: string;
+  category_id: CategoryId;
+  content: {
+    background?: string[];
+    keyStats?: (Omit<KeyStat, "sourceIndex"> & { sourceId?: string })[];
+    keyPoints?: IssueDetail["keyPoints"];
+    timeline?: IssueDetail["timeline"];
+    positions?: IssueDetail["positions"];
+  };
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface WorkRow {
+  id: string;
+  title: string;
+  type: WorkType;
+  description: string;
+  issue_id: string;
+  creator_id: string;
+  image_path: string | null;
+  published_at: Date;
+  like_count: number;
+  comment_count: number;
+  ai_generated: boolean;
+  editors_pick: boolean;
+  status: WorkStatus;
+  moderation_note: string | null;
+}
+
+interface SourceRow {
+  work_id: string;
+  title: string;
+  publisher: string | null;
+  url: string;
+  published_at: string | null;
+}
+
+const toWork = (r: WorkRow, sources: SourceRow[]): Work => ({
+  id: r.id,
+  title: r.title,
+  type: r.type,
+  description: r.description,
+  issueId: r.issue_id,
+  creatorId: r.creator_id,
+  // 画像の保存先が決まるまでは表示しない（docs/database.md 8章）
+  imageUrl: null,
+  publishedAt: iso(r.published_at),
+  likes: r.like_count,
+  comments: r.comment_count,
+  sources: sources
+    .filter((s) => s.work_id === r.id)
+    .map((s) => ({ title: s.title, publisher: s.publisher ?? "", url: s.url, publishedAt: s.published_at ?? "" })),
+  aiGenerated: r.ai_generated,
+  editorsPick: r.editors_pick,
+  status: r.status,
+  ...(r.moderation_note ? { moderationNote: r.moderation_note } : {}),
+});
+
+interface AdminCommentRow {
+  id: string;
+  work_id: string;
+  user_id: string | null;
+  display_name: string | null;
+  body: string;
+  status: CommentStatus;
+  created_at: Date;
+  work_title: string;
+}
+
+const toAdminComment = (r: AdminCommentRow): AdminComment => ({
+  id: r.id,
+  workId: r.work_id,
+  userId: r.user_id ?? "",
+  authorName: r.display_name ?? "退会したユーザー",
+  body: r.body,
+  createdAt: iso(r.created_at),
+  status: r.status,
+  workTitle: r.work_title,
+});
+
+interface CreatorRow {
+  id: string;
+  name: string;
+  initial: string;
+  bio: string;
+  follower_count: number;
+  verified_at: Date;
+  review_requested: boolean;
+  suspended: boolean;
+  note: string | null;
+  work_count: number;
+  total_likes: number;
+}
+
+interface PermissionRow {
+  verified_at: Date;
+  review_requested: boolean;
+  suspended: boolean;
+  note: string | null;
+}
+
+const toPermission = (r: PermissionRow): CreatorPermission => ({
+  verifiedAt: iso(r.verified_at),
+  reviewRequested: r.review_requested,
+  suspended: r.suspended,
+  ...(r.note ? { note: r.note } : {}),
+});
+
+const toCreator = (r: CreatorRow): CreatorWithStats => ({
+  id: r.id,
+  name: r.name,
+  initial: r.initial,
+  bio: r.bio,
+  followers: r.follower_count,
+  permission: toPermission(r),
+  workCount: r.work_count,
+  totalLikes: r.total_likes,
+});
+
+export class PostgresRepository implements Repository {
+  constructor(private readonly sql: Sql) {}
+
+  // ---- 内部：まとめて読み込む ----
+
+  /** 公開中の社会問題を、出典・関連・タグ・注目度・作品数つきで読み込む（ids 省略時はすべて） */
+  private async loadIssues(filter: { ids?: string[]; slug?: string } = {}): Promise<IssueWithStats[]> {
+    const { sql } = this;
+    const ids = filter.ids?.filter(isUuid);
+    if (ids && ids.length === 0) return [];
+    const rows = await sql<IssueRow[]>`
+      select id, slug, title, summary, description, category_id, content, created_at, updated_at
+      from issues
+      where status = 'published'
+        ${ids ? sql`and id in ${sql(ids)}` : sql``}
+        ${filter.slug !== undefined ? sql`and slug = ${filter.slug}` : sql``}
+    `;
+    if (rows.length === 0) return [];
+    const issueIds = rows.map((r) => r.id);
+
+    const [sources, relations, tags, metrics, workStats, polls] = await Promise.all([
+      sql<{ issue_id: string; source_id: string; title: string; publisher: string | null; url: string; published_at: string | null }[]>`
+        select s2.issue_id, s.id as source_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
+        from issue_sources s2 join sources s on s.id = s2.source_id
+        where s2.issue_id in ${sql(issueIds)}
+        order by s2.issue_id, s2.sort_order
+      `,
+      sql<{ issue_id: string; related_issue_id: string }[]>`
+        select issue_id, related_issue_id from issue_relations
+        where issue_id in ${sql(issueIds)}
+        order by issue_id, sort_order
+      `,
+      sql<{ issue_id: string; name: string }[]>`
+        select it.issue_id, t.name from issue_tags it join tags t on t.id = it.tag_id
+        where it.issue_id in ${sql(issueIds)}
+        order by it.issue_id, t.name
+      `,
+      sql<{ issue_id: string; d: number; views: number; posts: number; comments: number; mentions: number }[]>`
+        with w as (select ((now() at time zone 'Asia/Tokyo')::date - ${METRIC_DAYS}::int) as start)
+        select m.issue_id, (m.date - w.start)::int as d, m.views, m.posts, m.comments, m.mentions
+        from issue_daily_metrics m, w
+        where m.issue_id in ${sql(issueIds)}
+          and m.date >= w.start and m.date < w.start + ${METRIC_DAYS}::int
+      `,
+      sql<{ issue_id: string; work_count: number; discussion_count: number }[]>`
+        select issue_id, count(*)::int as work_count, coalesce(sum(comment_count), 0)::int as discussion_count
+        from works
+        where status = 'published' and issue_id in ${sql(issueIds)}
+        group by issue_id
+      `,
+      this.listPolls(),
+    ]);
+
+    const interests = citizenInterests(polls);
+    return rows.map((r) => {
+      const own = sources.filter((s) => s.issue_id === r.id);
+      const sourceList: Source[] = own.map((s) => ({
+        title: s.title,
+        publisher: s.publisher ?? "",
+        url: s.url,
+        publishedAt: s.published_at ?? "",
+      }));
+      const m: DailyMetrics = {
+        views: Array(METRIC_DAYS).fill(0),
+        posts: Array(METRIC_DAYS).fill(0),
+        comments: Array(METRIC_DAYS).fill(0),
+        mentions: Array(METRIC_DAYS).fill(0),
+      };
+      for (const row of metrics) {
+        if (row.issue_id !== r.id) continue;
+        m.views[row.d] = row.views;
+        m.posts[row.d] = row.posts;
+        m.comments[row.d] = row.comments;
+        m.mentions[row.d] = row.mentions;
+      }
+      const series = attentionSeries(m);
+      const wow = weekOverWeek(series).change;
+      const stats = workStats.find((w) => w.issue_id === r.id);
+      const c = r.content ?? {};
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        summary: r.summary,
+        description: r.description,
+        categoryId: r.category_id,
+        sources: sourceList,
+        metrics: m,
+        attentionSeries: series,
+        trend: classifyTrend(wow),
+        // 「議論 ○件」の定義は未決（docs/database.md 8章）。暫定で、関連作品のコメント数の合計
+        discussionCount: stats?.discussion_count ?? 0,
+        createdAt: iso(r.created_at),
+        updatedAt: iso(r.updated_at),
+        background: c.background ?? [],
+        keyStats: (c.keyStats ?? []).map(({ sourceId, ...st }) => {
+          const index = own.findIndex((s) => s.source_id === sourceId);
+          return index >= 0 ? { ...st, sourceIndex: index } : st;
+        }),
+        keyPoints: c.keyPoints ?? [],
+        timeline: c.timeline ?? [],
+        positions: c.positions ?? [],
+        relatedIssueIds: relations.filter((x) => x.issue_id === r.id).map((x) => x.related_issue_id),
+        tags: tags.filter((t) => t.issue_id === r.id).map((t) => t.name),
+        workCount: stats?.work_count ?? 0,
+        attention30d: Math.round(series.reduce((a, b) => a + b, 0)),
+        weekChange: wow,
+        citizenInterests: interests
+          .filter((ci) => ci.issueId === r.id)
+          .sort((a, b) => b.endsAt.localeCompare(a.endsAt)),
+      };
+    });
+  }
+
+  private async loadCreators(ids?: string[]): Promise<CreatorWithStats[]> {
+    const { sql } = this;
+    const valid = ids?.filter(isUuid);
+    if (valid && valid.length === 0) return [];
+    const rows = await sql<CreatorRow[]>`
+      select c.id, c.name, c.initial, c.bio, c.follower_count,
+             p.verified_at, p.review_requested, p.suspended, p.note,
+             s.work_count::int as work_count, s.total_likes::int as total_likes
+      from creators c
+      join creator_permissions p on p.creator_id = c.id
+      join creator_stats s on s.creator_id = c.id
+      ${valid ? sql`where c.id in ${sql(valid)}` : sql``}
+      order by c.follower_count desc, c.created_at
+    `;
+    return rows.map(toCreator);
+  }
+
+  /** 作品の行に、出典・社会問題・クリエイターを付ける */
+  private async withRelations(rows: WorkRow[]): Promise<WorkWithRelations[]> {
+    if (rows.length === 0) return [];
+    const { sql } = this;
+    const [sources, issues, creators] = await Promise.all([
+      sql<SourceRow[]>`
+        select ws.work_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
+        from work_sources ws join sources s on s.id = ws.source_id
+        where ws.work_id in ${sql(rows.map((r) => r.id))}
+        order by ws.work_id, ws.sort_order
+      `,
+      this.loadIssues({ ids: [...new Set(rows.map((r) => r.issue_id))] }),
+      this.loadCreators([...new Set(rows.map((r) => r.creator_id))]),
+    ]);
+    return rows.flatMap((r) => {
+      const issue = issues.find((i) => i.id === r.issue_id);
+      const creator = creators.find((c) => c.id === r.creator_id);
+      if (!issue || !creator) return []; // 社会問題が非公開になった作品などは出さない
+      return [{ ...toWork(r, sources), issue, creator }];
+    });
+  }
+
+  /** 種別・カテゴリ以外の検索条件（ファセットの計算でも使う） */
+  private workConditions(q: WorkQuery) {
+    const { sql } = this;
+    const conds = [sql`w.status = 'published'`, sql`i.status = 'published'`];
+    if (q.q) {
+      const p = likePattern(q.q);
+      conds.push(sql`(w.title ilike ${p} or w.description ilike ${p} or i.title ilike ${p} or i.summary ilike ${p})`);
+    }
+    if (q.issueId) conds.push(isUuid(q.issueId) ? sql`w.issue_id = ${q.issueId}` : sql`false`);
+    if (q.creatorId) conds.push(isUuid(q.creatorId) ? sql`w.creator_id = ${q.creatorId}` : sql`false`);
+    if (q.period && q.period !== "all") {
+      conds.push(sql`w.published_at >= now() - ${periodInterval[q.period]}::interval`);
+    }
+    if (q.sourcedOnly) conds.push(sql`exists (select 1 from work_sources ws where ws.work_id = w.id)`);
+    if (q.excludeAi) conds.push(sql`not w.ai_generated`);
+    if (q.editorsPickOnly) conds.push(sql`w.editors_pick`);
+    return conds;
+  }
+
+  private typeCondition(types?: WorkType[]) {
+    return types?.length ? this.sql`w.type::text in ${this.sql(types)}` : this.sql`true`;
+  }
+
+  private categoryCondition(categories?: CategoryId[]) {
+    return categories?.length ? this.sql`i.category_id in ${this.sql(categories)}` : this.sql`true`;
+  }
+
+  private and(conds: PendingQuery<Row[]>[]) {
+    return conds.reduce((acc, c) => this.sql`${acc} and ${c}`);
+  }
+
+  // ---- 社会問題 ----
+
+  async listCategories(): Promise<Category[]> {
+    return this.sql<Category[]>`select id, name from categories order by sort_order, id`;
+  }
+
+  async listIssues(opts: Parameters<Repository["listIssues"]>[0] = {}) {
+    // 注目度はアプリで計算するので、絞り込み・並び替えも読み込んだ後に行う（社会問題は数十〜数百件の想定）
+    let list = await this.loadIssues();
+    if (opts.categoryId) list = list.filter((i) => i.categoryId === opts.categoryId);
+    if (opts.q) {
+      const needle = opts.q.toLowerCase();
+      list = list.filter((i) => `${i.title} ${i.summary}`.toLowerCase().includes(needle));
+    }
+    const sort = opts.sort ?? "attention";
+    list.sort((a, b) => {
+      if (sort === "newest") return b.updatedAt.localeCompare(a.updatedAt);
+      if (sort === "works") return b.workCount - a.workCount;
+      return b.attention30d - a.attention30d;
+    });
+    return opts.limit ? list.slice(0, opts.limit) : list;
+  }
+
+  async getIssueBySlug(slug: string) {
+    const [issue] = await this.loadIssues({ slug });
+    return issue ?? null;
+  }
+
+  async countIssues() {
+    const [r] = await this.sql<{ n: number }[]>`select count(*)::int as n from issues where status = 'published'`;
+    return r.n;
+  }
+
+  // ---- 作品 ----
+
+  async searchWorks(q: WorkQuery): Promise<Paginated<WorkWithRelations>> {
+    const { sql } = this;
+    const where = this.and([...this.workConditions(q), this.typeCondition(q.types), this.categoryCondition(q.categories)]);
+    const [{ total }] = await sql<{ total: number }[]>`
+      select count(*)::int as total from works w join issues i on i.id = w.issue_id where ${where}
+    `;
+
+    const perPage = q.perPage ?? 8;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const sort = q.sort ?? "popular";
+    const order =
+      sort === "newest"
+        ? sql`w.published_at desc`
+        : sort === "comments"
+          ? sql`w.comment_count desc, w.published_at desc`
+          : sql`w.like_count desc, w.published_at desc`;
+
+    const rows = await sql<WorkRow[]>`
+      select w.* from works w join issues i on i.id = w.issue_id
+      where ${where}
+      order by ${order}, w.id
+      limit ${perPage} offset ${(page - 1) * perPage}
+    `;
+    return { items: await this.withRelations(rows), total, page, perPage, totalPages };
+  }
+
+  async getWork(id: string, opts: { includeUnpublished?: boolean } = {}) {
+    if (!isUuid(id)) return null;
+    const rows = await this.sql<WorkRow[]>`
+      select * from works where id = ${id} ${opts.includeUnpublished ? this.sql`` : this.sql`and status = 'published'`}
+    `;
+    const [work] = await this.withRelations(rows);
+    return work ?? null;
+  }
+
+  async countWorks() {
+    const [r] = await this.sql<{ n: number }[]>`
+      select count(*)::int as n from works w join issues i on i.id = w.issue_id
+      where w.status = 'published' and i.status = 'published'
+    `;
+    return r.n;
+  }
+
+  async workFacets(q: WorkQuery) {
+    const { sql } = this;
+    const base = this.workConditions(q);
+    const [typeRows, categoryRows, categories] = await Promise.all([
+      sql<{ key: WorkType; n: number }[]>`
+        select w.type as key, count(*)::int as n from works w join issues i on i.id = w.issue_id
+        where ${this.and([...base, this.categoryCondition(q.categories)])}
+        group by w.type
+      `,
+      sql<{ key: CategoryId; n: number }[]>`
+        select i.category_id as key, count(*)::int as n from works w join issues i on i.id = w.issue_id
+        where ${this.and([...base, this.typeCondition(q.types)])}
+        group by i.category_id
+      `,
+      this.listCategories(),
+    ]);
+    const types = Object.fromEntries(
+      WORK_TYPES.map((t) => [t, typeRows.find((r) => r.key === t)?.n ?? 0]),
+    ) as Record<WorkType, number>;
+    const cats = Object.fromEntries(
+      categories.map((c) => [c.id, categoryRows.find((r) => r.key === c.id)?.n ?? 0]),
+    ) as Record<CategoryId, number>;
+    return { types, categories: cats };
+  }
+
+  // ---- クリエイター ----
+
+  async listCreators(opts: { limit?: number } = {}) {
+    const list = await this.loadCreators();
+    return opts.limit ? list.slice(0, opts.limit) : list;
+  }
+
+  async getCreator(id: string) {
+    const [c] = await this.loadCreators([id]);
+    return c ?? null;
+  }
+
+  // ---- ニュース・議論テーマ・特集 ----
+
+  async listNews(limit = 3): Promise<NewsItem[]> {
+    const { sql } = this;
+    const rows = await sql<{ id: string; title: string; published_at: Date; issue_id: string | null; work_ids: string[] }[]>`
+      select n.id, n.title, n.published_at, n.issue_id,
+             coalesce(array_agg(nw.work_id order by nw.work_id) filter (where nw.work_id is not null), '{}') as work_ids
+      from news_items n
+      left join news_item_works nw on nw.news_id = n.id
+      group by n.id
+      order by n.published_at desc
+      limit ${limit}
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      publishedAt: iso(r.published_at),
+      issueId: r.issue_id ?? "",
+      relatedWorkIds: r.work_ids,
+    }));
+  }
+
+  private async loadPolls(filter: { id?: string; activeOnly?: boolean } = {}): Promise<Poll[]> {
+    const { sql } = this;
+    const polls = await sql<{ id: string; title: string; question: string; starts_at: Date; ends_at: Date }[]>`
+      select id, title, question, starts_at, ends_at from polls
+      where true
+        ${filter.id ? sql`and id = ${filter.id}` : sql``}
+        ${filter.activeOnly ? sql`and starts_at <= now() and now() < ends_at` : sql``}
+      order by starts_at desc
+    `;
+    if (polls.length === 0) return [];
+    const pollIds = polls.map((p) => p.id);
+    const [options, links] = await Promise.all([
+      sql<{ poll_id: string; option_id: string; label: string; is_other: boolean; votes: number }[]>`
+        select poll_id, option_id, label, is_other, votes::int as votes
+        from poll_option_results
+        where poll_id in ${sql(pollIds)}
+        order by poll_id, sort_order, option_id
+      `,
+      sql<{ option_id: string; issue_id: string }[]>`
+        select l.option_id, l.issue_id from poll_option_issues l
+        join poll_options o on o.id = l.option_id
+        where o.poll_id in ${sql(pollIds)}
+      `,
+    ]);
+    return polls.map((p) => ({
+      id: p.id,
+      title: p.title,
+      question: p.question,
+      startsAt: iso(p.starts_at),
+      endsAt: iso(p.ends_at),
+      options: options
+        .filter((o) => o.poll_id === p.id)
+        .map((o) => ({
+          id: o.option_id,
+          label: o.label,
+          votes: o.votes,
+          issueIds: links.filter((l) => l.option_id === o.option_id).map((l) => l.issue_id),
+          ...(o.is_other ? { isOther: true } : {}),
+        })),
+    }));
+  }
+
+  async getActivePoll() {
+    const [poll] = await this.loadPolls({ activeOnly: true });
+    return poll ?? null;
+  }
+
+  async listPolls() {
+    return this.loadPolls();
+  }
+
+  async vote(pollId: string, optionId: string, userId: string) {
+    if (!isUuid(pollId) || !isUuid(optionId) || !isUuid(userId)) throw new NotFoundError("poll option");
+    try {
+      // 受付期間・1人1票・選択肢が同じテーマのものかは、DB の制約とトリガーで確かめる
+      await this.sql`insert into poll_votes (poll_id, option_id, user_id) values (${pollId}, ${optionId}, ${userId})`;
+    } catch (e) {
+      const err = e as { code?: string; hint?: string };
+      if (err.code === "23505") throw new Error("already voted");
+      if (err.hint === "poll_closed") throw new Error("poll closed");
+      if (err.code === "23503") throw new NotFoundError("poll option");
+      throw e;
+    }
+    const [poll] = await this.loadPolls({ id: pollId });
+    return poll;
+  }
+
+  async getUserVote(pollId: string, userId: string) {
+    if (!isUuid(pollId) || !isUuid(userId)) return null;
+    const [r] = await this.sql<{ option_id: string }[]>`
+      select option_id from poll_votes where poll_id = ${pollId} and user_id = ${userId}
+    `;
+    return r?.option_id ?? null;
+  }
+
+  async getCurrentFeature(): Promise<Feature | null> {
+    const [r] = await this.sql<{
+      id: string;
+      label: string;
+      title_lines: string[];
+      lead: string;
+      category_ids: CategoryId[];
+      issue_slug: string | null;
+      work_id: string | null;
+      source_count: number;
+      comment_count: number;
+      published_at: Date;
+    }[]>`
+      select f.id, f.label, f.title_lines, f.lead, f.category_ids, i.slug as issue_slug, f.work_id,
+             (select count(*)::int from work_sources ws where ws.work_id = f.work_id) as source_count,
+             coalesce(w.comment_count, 0) as comment_count,
+             f.published_at
+      from features f
+      left join issues i on i.id = f.issue_id and i.status = 'published'
+      left join works w on w.id = f.work_id and w.status = 'published'
+      where f.published_at <= now() and (f.ends_at is null or now() < f.ends_at)
+      order by f.published_at desc
+      limit 1
+    `;
+    if (!r) return null;
+    return {
+      id: r.id,
+      label: r.label,
+      title: r.title_lines,
+      lead: r.lead,
+      categoryIds: r.category_ids,
+      issueSlug: r.issue_slug ?? "",
+      workId: r.work_id ?? "",
+      sourceCount: r.source_count,
+      commentCount: r.comment_count,
+      publishedAt: iso(r.published_at),
+    };
+  }
+
+  // ---- ユーザー ----
+
+  async getUser(id: string): Promise<User | null> {
+    if (!isUuid(id)) return null;
+    const [r] = await this.sql<{ id: string; display_name: string; role: User["role"]; creator_id: string | null }[]>`
+      select u.id, u.display_name, u.role, c.id as creator_id
+      from users u left join creators c on c.user_id = u.id
+      where u.id = ${id}
+    `;
+    if (!r) return null;
+    return { id: r.id, name: r.display_name, role: r.role, ...(r.creator_id ? { creatorId: r.creator_id } : {}) };
+  }
+
+  /**
+   * デモログイン用のアカウント。シード（scripts/seed-demo.ts）が Supabase Auth の
+   * user_metadata に demo_note を入れたユーザーだけを返す。本物の認証に移ったら使わない。
+   */
+  async listDemoUsers(): Promise<User[]> {
+    const rows = await this.sql<{ id: string; display_name: string; role: User["role"]; creator_id: string | null; demo_note: string }[]>`
+      select u.id, u.display_name, u.role, c.id as creator_id, a.raw_user_meta_data ->> 'demo_note' as demo_note
+      from users u
+      join auth.users a on a.id = u.id
+      left join creators c on c.user_id = u.id
+      where a.raw_user_meta_data ? 'demo_note'
+      order by (a.raw_user_meta_data ->> 'demo_order')::int nulls last, u.created_at
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.display_name,
+      role: r.role,
+      demoNote: r.demo_note,
+      ...(r.creator_id ? { creatorId: r.creator_id } : {}),
+    }));
+  }
+
+  // ---- いいね・コメント・フォロー ----
+
+  async toggleLike(userId: string, workId: string) {
+    if (!isUuid(userId) || !isUuid(workId)) throw new NotFoundError("work");
+    return this.sql.begin(async (tx) => {
+      // いいね数・累計はトリガー（likes_after_change）が更新する
+      const [r] = await tx<{ active: boolean }[]>`
+        insert into likes (user_id, work_id)
+        select ${userId}, id from works where id = ${workId} and status = 'published'
+        on conflict (user_id, work_id) do update set active = not likes.active
+        returning active
+      `;
+      if (!r) throw new NotFoundError("work");
+      const [w] = await tx<{ like_count: number }[]>`select like_count from works where id = ${workId}`;
+      return { liked: r.active, likes: w.like_count };
+    });
+  }
+
+  async getCumulativeLikes() {
+    const [r] = await this.sql<{ value: string }[]>`select value from site_counters where key = 'cumulative_likes'`;
+    return Number(r?.value ?? 0);
+  }
+
+  async hasLiked(userId: string, workId: string) {
+    if (!isUuid(userId) || !isUuid(workId)) return false;
+    const [r] = await this.sql<{ active: boolean }[]>`
+      select active from likes where user_id = ${userId} and work_id = ${workId}
+    `;
+    return r?.active ?? false;
+  }
+
+  async listComments(workId: string): Promise<Comment[]> {
+    if (!isUuid(workId)) return [];
+    const rows = await this.sql<{ id: string; work_id: string; user_id: string | null; display_name: string | null; body: string; created_at: Date }[]>`
+      select c.id, c.work_id, c.user_id, u.display_name, c.body, c.created_at
+      from comments c left join users u on u.id = c.user_id
+      where c.work_id = ${workId} and c.status = 'visible'
+      order by c.created_at desc
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      workId: r.work_id,
+      userId: r.user_id ?? "",
+      authorName: r.display_name ?? "退会したユーザー",
+      body: r.body,
+      createdAt: iso(r.created_at),
+    }));
+  }
+
+  async addComment(userId: string, workId: string, body: string): Promise<Comment> {
+    if (!isUuid(userId) || !isUuid(workId)) throw new NotFoundError("work");
+    const [r] = await this.sql<{ id: string; created_at: Date; display_name: string }[]>`
+      with ins as (
+        insert into comments (work_id, user_id, body)
+        select id, ${userId}, ${body} from works where id = ${workId} and status = 'published'
+        returning id, user_id, created_at
+      )
+      select ins.id, ins.created_at, u.display_name from ins join users u on u.id = ins.user_id
+    `;
+    if (!r) throw new NotFoundError("work");
+    return { id: r.id, workId, userId, authorName: r.display_name, body, createdAt: iso(r.created_at) };
+  }
+
+  async toggleFollow(userId: string, creatorId: string) {
+    if (!isUuid(userId) || !isUuid(creatorId)) throw new NotFoundError("creator");
+    return this.sql.begin(async (tx) => {
+      // フォロワー数はトリガー（follows_after_change）が更新する
+      const removed = await tx`delete from follows where user_id = ${userId} and creator_id = ${creatorId} returning 1`;
+      if (removed.length === 0) {
+        const added = await tx`
+          insert into follows (user_id, creator_id)
+          select ${userId}, id from creators where id = ${creatorId}
+          on conflict do nothing
+          returning 1
+        `;
+        if (added.length === 0) {
+          const [exists] = await tx`select 1 from creators where id = ${creatorId}`;
+          if (!exists) throw new NotFoundError("creator");
+        }
+      }
+      const [c] = await tx<{ follower_count: number }[]>`select follower_count from creators where id = ${creatorId}`;
+      return { following: removed.length === 0, followers: c.follower_count };
+    });
+  }
+
+  async listFollowing(userId: string) {
+    if (!isUuid(userId)) return [];
+    const rows = await this.sql<{ creator_id: string }[]>`
+      select creator_id from follows where user_id = ${userId} order by created_at
+    `;
+    return rows.map((r) => r.creator_id);
+  }
+
+  // ---- 投稿・課金・作成権限 ----
+
+  private async countSubmissionsWith(db: Db, creatorId: string, month: string) {
+    const counts = Object.fromEntries(WORK_TYPES.map((t) => [t, 0])) as Record<WorkType, number>;
+    if (!isUuid(creatorId) || !/^\d{4}-\d{2}$/.test(month)) return counts;
+    // 日本時間の暦月で区切る。月初0時（日本時間）〜翌月初0時
+    const rows = await db<{ type: WorkType; n: number }[]>`
+      select type, count(*)::int as n from submissions
+      where creator_id = ${creatorId}
+        and submitted_at >= (${month}::text || '-01')::timestamp at time zone 'Asia/Tokyo'
+        and submitted_at < ((${month}::text || '-01')::timestamp + interval '1 month') at time zone 'Asia/Tokyo'
+      group by type
+    `;
+    for (const r of rows) counts[r.type] = r.n;
+    return counts;
+  }
+
+  private async paidRulesWith(db: Db, creatorId: string, month: string) {
+    if (!isUuid(creatorId)) return [];
+    const rows = await db<{ rule_id: string }[]>`
+      select rule_id from billing_payments
+      where creator_id = ${creatorId} and month = ${month} and status = 'paid'
+    `;
+    return rows.map((r) => r.rule_id);
+  }
+
+  async countSubmissions(creatorId: string, month: string) {
+    return this.countSubmissionsWith(this.sql, creatorId, month);
+  }
+
+  async listPaidBillingRules(creatorId: string, month: string) {
+    return this.paidRulesWith(this.sql, creatorId, month);
+  }
+
+  async createWork(creatorId: string, input: NewWorkInput): Promise<Work> {
+    if (!isUuid(creatorId)) throw new NotFoundError("creator");
+    if (!isUuid(input.issueId)) throw new NotFoundError("issue");
+    return this.sql.begin(async (tx) => {
+      // 同じクリエイターの投稿を1件ずつ処理する。件数の判定と保存の間に別の投稿が割り込むと、
+      // 29件目として2件とも通ってしまうため（docs/database.md 3.8章）
+      await tx`select pg_advisory_xact_lock(hashtextextended(${`submit:${creatorId}`}, 0))`;
+      const month = monthKey(new Date());
+      const [counts, paid] = await Promise.all([
+        this.countSubmissionsWith(tx, creatorId, month),
+        this.paidRulesWith(tx, creatorId, month),
+      ]);
+      const blocked = blockingRule(counts, input.type, paid);
+      if (blocked) throw new PaymentRequiredError(blocked);
+
+      const [w] = await tx<WorkRow[]>`
+        insert into works (title, type, description, issue_id, creator_id, ai_generated, status)
+        values (${input.title}, ${input.type}, ${input.description}, ${input.issueId}, ${creatorId}, ${input.aiGenerated}, 'pending')
+        returning *
+      `;
+      const urls = [...new Set(input.sourceUrls)];
+      const sources: SourceRow[] = [];
+      for (const [i, url] of urls.entries()) {
+        const [s] = await tx<{ id: string; published_at: string }[]>`
+          insert into sources (title, publisher, url, published_at)
+          values (${url}, '投稿者による出典', ${url}, (now() at time zone 'Asia/Tokyo')::date)
+          returning id, to_char(published_at, 'YYYY-MM-DD') as published_at
+        `;
+        await tx`insert into work_sources (work_id, source_id, sort_order) values (${w.id}, ${s.id}, ${i})`;
+        sources.push({ work_id: w.id, title: url, publisher: "投稿者による出典", url, published_at: s.published_at });
+      }
+      await tx`insert into submissions (creator_id, work_id, type) values (${creatorId}, ${w.id}, ${w.type})`;
+      return toWork(w, sources);
+    });
+  }
+
+  async listCreatorWorks(creatorId: string): Promise<Work[]> {
+    if (!isUuid(creatorId)) return [];
+    const rows = await this.sql<WorkRow[]>`
+      select * from works where creator_id = ${creatorId} and status <> 'deleted'
+      order by created_at desc
+    `;
+    return this.withSources(rows);
+  }
+
+  private async withSources(rows: WorkRow[]): Promise<Work[]> {
+    if (rows.length === 0) return [];
+    const sources = await this.sql<SourceRow[]>`
+      select ws.work_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
+      from work_sources ws join sources s on s.id = ws.source_id
+      where ws.work_id in ${this.sql(rows.map((r) => r.id))}
+      order by ws.work_id, ws.sort_order
+    `;
+    return rows.map((r) => toWork(r, sources));
+  }
+
+  async reconfirmPermission(creatorId: string): Promise<CreatorPermission> {
+    if (!isUuid(creatorId)) throw new NotFoundError("creator");
+    return this.sql.begin(async (tx) => {
+      const [cur] = await tx<{ suspended: boolean; user_id: string }[]>`
+        select p.suspended, c.user_id from creator_permissions p join creators c on c.id = p.creator_id
+        where p.creator_id = ${creatorId}
+        for update of p
+      `;
+      if (!cur) throw new NotFoundError("creator");
+      if (cur.suspended) throw new Error("suspended");
+      const [p] = await tx<PermissionRow[]>`
+        update creator_permissions set verified_at = now(), review_requested = false, note = null
+        where creator_id = ${creatorId}
+        returning verified_at, review_requested, suspended, note
+      `;
+      const checklist = { items: REVIEW_CHECKLIST.map((i) => i.id) };
+      await tx`
+        insert into creator_permission_events (creator_id, action, actor_user_id, checklist)
+        values (${creatorId}, 'reconfirm', ${cur.user_id}, ${tx.json(checklist)})
+      `;
+      return toPermission(p);
+    });
+  }
+
+  async updatePermission(
+    creatorId: string,
+    patch: Partial<Pick<CreatorPermission, "reviewRequested" | "suspended" | "note">>,
+    actorUserId?: string,
+  ): Promise<CreatorPermission> {
+    if (!isUuid(creatorId)) throw new NotFoundError("creator");
+    return this.sql.begin(async (tx) => {
+      const [cur] = await tx<PermissionRow[]>`
+        select verified_at, review_requested, suspended, note from creator_permissions
+        where creator_id = ${creatorId}
+        for update
+      `;
+      if (!cur) throw new NotFoundError("creator");
+      const next = {
+        review_requested: patch.reviewRequested ?? cur.review_requested,
+        suspended: patch.suspended ?? cur.suspended,
+        // note: undefined を明示して渡したら消す（MockRepository と同じ扱い）
+        note: "note" in patch ? (patch.note ?? null) : cur.note,
+      };
+      const [p] = await tx<PermissionRow[]>`
+        update creator_permissions
+        set review_requested = ${next.review_requested}, suspended = ${next.suspended}, note = ${next.note}
+        where creator_id = ${creatorId}
+        returning verified_at, review_requested, suspended, note
+      `;
+      const actor = actorUserId && isUuid(actorUserId) ? actorUserId : null;
+      const actions: string[] = [];
+      if (patch.reviewRequested !== undefined) actions.push(patch.reviewRequested ? "request" : "clear");
+      if (patch.suspended !== undefined) actions.push(patch.suspended ? "suspend" : "restore");
+      for (const action of actions) {
+        await tx`
+          insert into creator_permission_events (creator_id, action, actor_user_id, note)
+          values (${creatorId}, ${action}::permission_action, ${actor}, ${patch.note ?? null})
+        `;
+      }
+      return toPermission(p);
+    });
+  }
+  // ---- 運営による作品・コメントの管理 ----
+
+  async listWorksForAdmin(q: AdminWorkQuery): Promise<Paginated<WorkWithRelations>> {
+    const { sql } = this;
+    const status = q.status ?? "pending";
+    const conds = [sql`w.status = ${status}::work_status`];
+    if (q.q) {
+      const p = likePattern(q.q);
+      conds.push(sql`(w.title ilike ${p} or w.description ilike ${p})`);
+    }
+    const where = this.and(conds);
+    const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from works w where ${where}`;
+    const perPage = q.perPage ?? 20;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    // 承認待ちは先に来たものから審査するので古い順。それ以外は新しい順
+    const order = status === "pending" ? sql`w.created_at asc` : sql`w.updated_at desc`;
+    const rows = await sql<WorkRow[]>`
+      select w.* from works w where ${where}
+      order by ${order}, w.id
+      limit ${perPage} offset ${(page - 1) * perPage}
+    `;
+    return { items: await this.withRelations(rows), total, page, perPage, totalPages };
+  }
+
+  async countWorksByStatus() {
+    const rows = await this.sql<{ status: WorkStatus; n: number }[]>`
+      select status, count(*)::int as n from works group by status
+    `;
+    return Object.fromEntries(WORK_STATUSES.map((s) => [s, rows.find((r) => r.status === s)?.n ?? 0])) as Record<WorkStatus, number>;
+  }
+
+  async moderateWork(workId: string, action: WorkModeration, actorUserId: string, reason?: string): Promise<Work> {
+    if (!isUuid(workId)) throw new NotFoundError("work");
+    const t = WORK_TRANSITIONS[action];
+    return this.sql.begin(async (tx) => {
+      const [cur] = await tx<{ status: WorkStatus; title: string }[]>`
+        select status, title from works where id = ${workId} for update
+      `;
+      if (!cur) throw new NotFoundError("work");
+      if (!t.from.includes(cur.status)) throw new InvalidTransitionError(cur.status, action);
+      const note = t.to === "published" ? null : reason?.trim() || null;
+      // 承認待ちから初めて公開するときは、承認した日時を掲載日時にする（新着順に正しく並ぶように）
+      const [w] = await tx<WorkRow[]>`
+        update works
+        set status = ${t.to}::work_status,
+            moderation_note = ${t.to === "published" ? null : tx`coalesce(${note}, moderation_note)`},
+            published_at = ${action === "approve" && cur.status === "pending" ? tx`now()` : tx`published_at`}
+        where id = ${workId}
+        returning *
+      `;
+      await tx`
+        insert into moderation_actions (target_type, target_id, action, from_status, to_status, reason, actor_user_id)
+        values ('work', ${workId}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
+      `;
+      const [work] = await this.withSourcesIn(tx, [w]);
+      return work;
+    });
+  }
+
+  private async withSourcesIn(db: Db, rows: WorkRow[]): Promise<Work[]> {
+    const sources = await db<SourceRow[]>`
+      select ws.work_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
+      from work_sources ws join sources s on s.id = ws.source_id
+      where ws.work_id in ${db(rows.map((r) => r.id))}
+      order by ws.work_id, ws.sort_order
+    `;
+    return rows.map((r) => toWork(r, sources));
+  }
+
+  async setEditorsPick(workId: string, pick: boolean, actorUserId: string): Promise<Work> {
+    if (!isUuid(workId)) throw new NotFoundError("work");
+    return this.sql.begin(async (tx) => {
+      const [cur] = await tx<{ editors_pick: boolean }[]>`select editors_pick from works where id = ${workId} for update`;
+      if (!cur) throw new NotFoundError("work");
+      const [w] = await tx<WorkRow[]>`update works set editors_pick = ${pick} where id = ${workId} returning *`;
+      if (cur.editors_pick !== pick) {
+        await tx`
+          insert into moderation_actions (target_type, target_id, action, actor_user_id)
+          values ('work', ${workId}, ${pick ? "pick" : "unpick"}, ${actorUserId})
+        `;
+      }
+      const [work] = await this.withSourcesIn(tx, [w]);
+      return work;
+    });
+  }
+
+  async listCommentsForAdmin(q: AdminCommentQuery): Promise<Paginated<AdminComment>> {
+    const { sql } = this;
+    const status = q.status ?? "visible";
+    const conds = [sql`c.status = ${status}::comment_status`];
+    if (q.q) {
+      const p = likePattern(q.q);
+      conds.push(sql`(c.body ilike ${p} or u.display_name ilike ${p})`);
+    }
+    const where = this.and(conds);
+    const [{ total }] = await sql<{ total: number }[]>`
+      select count(*)::int as total from comments c left join users u on u.id = c.user_id where ${where}
+    `;
+    const perPage = q.perPage ?? 20;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const rows = await sql<AdminCommentRow[]>`
+      select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, w.title as work_title
+      from comments c
+      join works w on w.id = c.work_id
+      left join users u on u.id = c.user_id
+      where ${where}
+      order by c.created_at desc, c.id
+      limit ${perPage} offset ${(page - 1) * perPage}
+    `;
+    return { items: rows.map(toAdminComment), total, page, perPage, totalPages };
+  }
+
+  async countCommentsByStatus() {
+    const rows = await this.sql<{ status: CommentStatus; n: number }[]>`
+      select status, count(*)::int as n from comments group by status
+    `;
+    return Object.fromEntries(COMMENT_STATUSES.map((s) => [s, rows.find((r) => r.status === s)?.n ?? 0])) as Record<CommentStatus, number>;
+  }
+
+  async moderateComment(commentId: string, action: CommentModeration, actorUserId: string, reason?: string): Promise<AdminComment> {
+    if (!isUuid(commentId)) throw new NotFoundError("comment");
+    const t = COMMENT_TRANSITIONS[action];
+    return this.sql.begin(async (tx) => {
+      const [cur] = await tx<{ status: CommentStatus }[]>`select status from comments where id = ${commentId} for update`;
+      if (!cur) throw new NotFoundError("comment");
+      if (!t.from.includes(cur.status)) throw new InvalidTransitionError(cur.status, action);
+      // 作品のコメント数はトリガー（comments_after_change）が更新する
+      await tx`update comments set status = ${t.to}::comment_status where id = ${commentId}`;
+      await tx`
+        insert into moderation_actions (target_type, target_id, action, from_status, to_status, reason, actor_user_id)
+        values ('comment', ${commentId}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
+      `;
+      const [r] = await tx<AdminCommentRow[]>`
+        select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, w.title as work_title
+        from comments c join works w on w.id = c.work_id left join users u on u.id = c.user_id
+        where c.id = ${commentId}
+      `;
+      return toAdminComment(r);
+    });
+  }
+
+  async listModerationActions(opts: { limit?: number; targetId?: string } = {}): Promise<ModerationAction[]> {
+    const { sql } = this;
+    if (opts.targetId && !isUuid(opts.targetId)) return [];
+    const rows = await sql<{
+      id: string;
+      target_type: "work" | "comment";
+      target_id: string;
+      target_label: string | null;
+      action: ModerationAction["action"];
+      from_status: string | null;
+      to_status: string | null;
+      reason: string | null;
+      actor_name: string | null;
+      created_at: Date;
+    }[]>`
+      select m.id, m.target_type, m.target_id,
+             coalesce(w.title, left(c.body, 40)) as target_label,
+             m.action, m.from_status, m.to_status, m.reason, u.display_name as actor_name, m.created_at
+      from moderation_actions m
+      left join works w on m.target_type = 'work' and w.id = m.target_id
+      left join comments c on m.target_type = 'comment' and c.id = m.target_id
+      left join users u on u.id = m.actor_user_id
+      ${opts.targetId ? sql`where m.target_id = ${opts.targetId}` : sql``}
+      order by m.created_at desc
+      limit ${opts.limit ?? 50}
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      targetLabel: r.target_label ?? "",
+      action: r.action,
+      fromStatus: r.from_status,
+      toStatus: r.to_status,
+      reason: r.reason,
+      actorName: r.actor_name,
+      createdAt: iso(r.created_at),
+    }));
+  }
+}

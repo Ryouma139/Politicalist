@@ -1,0 +1,330 @@
+// ドメインモデル定義。DB実装が決まってもこの型をアプリ全体の共通語彙とする。
+
+export type CategoryId =
+  | "politics"
+  | "economy"
+  | "labor"
+  | "social-security"
+  | "education"
+  | "environment"
+  | "technology"
+  | "international"
+  | "media";
+
+export interface Category {
+  id: CategoryId;
+  name: string;
+}
+
+export type TrendDirection = "surging" | "up" | "flat" | "down";
+
+export interface Source {
+  title: string;
+  publisher: string;
+  url: string;
+  publishedAt: string; // ISO 8601
+}
+
+/** 注目度の元になる日次の生データ（直近30日、古い順）。定義は lib/attention.ts */
+export interface DailyMetrics {
+  views: number[];
+  posts: number[];
+  comments: number[];
+  mentions: number[];
+}
+
+export interface KeyStat {
+  label: string;
+  value: string;
+  note: string;
+  /** Issue.sources の添字 */
+  sourceIndex?: number;
+}
+
+export interface KeyPoint {
+  title: string;
+  body: string;
+}
+
+export interface TimelineEntry {
+  date: string; // YYYY-MM or YYYY-MM-DD
+  event: string;
+}
+
+export type Stance = "pro" | "con" | "neutral";
+
+export interface Position {
+  stance: Stance;
+  holder: string; // 立場の主体（例：政府・与党）
+  summary: string;
+}
+
+/** 問題ページの詳細コンテンツ（編集部が執筆） */
+export interface IssueDetail {
+  background: string[];
+  keyStats: KeyStat[];
+  keyPoints: KeyPoint[];
+  timeline: TimelineEntry[];
+  positions: Position[];
+  relatedIssueIds: string[];
+  tags: string[];
+}
+
+export interface Issue extends IssueDetail {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  description: string;
+  categoryId: CategoryId;
+  sources: Source[];
+  metrics: DailyMetrics;
+  /** metrics から算出した日次注目度スコア（lib/attention.ts） */
+  attentionSeries: number[];
+  /** 前週比から判定した傾向 */
+  trend: TrendDirection;
+  discussionCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WorkType = "one-panel" | "four-panel" | "illustration" | "column" | "video";
+
+/**
+ * 作品の状態（docs/moderation.md）
+ * - pending: 承認待ち。新しい投稿はすべてここから始まる。作品DBには出ない
+ * - published: 公開中
+ * - hidden: 運営が非公開にした
+ * - rejected: 運営が差し戻した（理由を moderationNote でクリエイターに伝える）
+ * - deleted: 削除（行は残す。投稿数の記録や履歴のため）
+ */
+export type WorkStatus = "pending" | "published" | "hidden" | "rejected" | "deleted";
+
+export interface Work {
+  id: string;
+  title: string;
+  type: WorkType;
+  description: string;
+  issueId: string;
+  creatorId: string;
+  imageUrl: string | null;
+  publishedAt: string;
+  likes: number;
+  comments: number;
+  sources: Source[];
+  aiGenerated: boolean;
+  editorsPick: boolean;
+  status: WorkStatus;
+  /** 差し戻し・非公開の理由（クリエイター本人と運営にだけ表示する） */
+  moderationNote?: string;
+}
+
+/**
+ * 作成権限。定期確認の判定は lib/creator-permission.ts。
+ * - verifiedAt: クリエイターが最後に権限を確認（ガイドラインに再同意）した日時
+ * - reviewRequested: 運営が「確認を要求」したフラグ。次の再確認で解除される
+ * - suspended: 運営による停止。再確認では解除できない
+ */
+export interface CreatorPermission {
+  verifiedAt: string;
+  reviewRequested: boolean;
+  suspended: boolean;
+  note?: string;
+}
+
+export interface Creator {
+  id: string;
+  name: string;
+  initial: string;
+  bio: string;
+  followers: number;
+  permission: CreatorPermission;
+}
+
+// ---- ユーザー・認証 ----
+
+/** member: 一般ユーザー / creator: 作品を投稿できる / admin: 運営 */
+export type Role = "member" | "creator" | "admin";
+
+export interface User {
+  id: string;
+  name: string;
+  role: Role;
+  /** role が creator のとき、対応するクリエイター */
+  creatorId?: string;
+  /** デモログイン画面での説明 */
+  demoNote?: string;
+}
+
+export type CommentStatus = "visible" | "hidden" | "deleted";
+
+export interface Comment {
+  id: string;
+  workId: string;
+  userId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+// ---- 運営の操作（docs/moderation.md） ----
+
+/** 作品への操作。状態の移り変わりは lib/moderation.ts の WORK_TRANSITIONS */
+export type WorkModeration = "approve" | "reject" | "hide" | "restore" | "delete";
+export type CommentModeration = "hide" | "restore" | "delete";
+
+/** 運営画面のコメント一覧（非表示・削除済みも含む） */
+export interface AdminComment extends Comment {
+  status: CommentStatus;
+  workTitle: string;
+}
+
+export interface ModerationAction {
+  id: string;
+  targetType: "work" | "comment";
+  targetId: string;
+  /** 作品のタイトル、またはコメントの本文の先頭 */
+  targetLabel: string;
+  action: WorkModeration | CommentModeration | "pick" | "unpick";
+  fromStatus: string | null;
+  toStatus: string | null;
+  reason: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export interface AdminWorkQuery {
+  status?: WorkStatus;
+  q?: string;
+  page?: number;
+  perPage?: number;
+}
+
+export interface AdminCommentQuery {
+  status?: CommentStatus;
+  q?: string;
+  page?: number;
+  perPage?: number;
+}
+
+/** 投稿の記録。課金判定（月間投稿数）に使う。作品を削除しても減らない */
+export interface Submission {
+  id: string;
+  creatorId: string;
+  workId: string | null;
+  type: WorkType;
+  submittedAt: string;
+}
+
+export interface NewWorkInput {
+  title: string;
+  type: WorkType;
+  issueId: string;
+  description: string;
+  sourceUrls: string[];
+  aiGenerated: boolean;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  publishedAt: string;
+  issueId: string;
+  relatedWorkIds: string[];
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  votes: number;
+  /** この選択肢と結び付く社会問題（Issue.id）。過半数を得たとき「市民の関心」として表示する */
+  issueIds: string[];
+  /** 「その他」。過半数の判定対象から除く */
+  isOther?: boolean;
+}
+
+export interface Poll {
+  id: string;
+  title: string;
+  question: string;
+  options: PollOption[];
+  startsAt: string;
+  endsAt: string;
+}
+
+/** 締め切った議論テーマで、その他以外の選択肢が過半数を得た結果（lib/citizen-interest.ts） */
+export interface CitizenInterest {
+  pollId: string;
+  question: string;
+  endsAt: string;
+  optionLabel: string;
+  votes: number;
+  totalVotes: number;
+  /** 全投票数に対する割合（%、小数1桁） */
+  percent: number;
+  issueId: string;
+}
+
+export interface Feature {
+  id: string;
+  label: string;
+  title: string[]; // 行ごとに分割した見出し
+  lead: string;
+  categoryIds: CategoryId[];
+  issueSlug: string;
+  workId: string;
+  sourceCount: number;
+  commentCount: number;
+  publishedAt: string;
+}
+
+// ---- 検索・一覧用 ----
+
+export type WorkSort = "popular" | "newest" | "comments";
+export type WorkPeriod = "24h" | "1w" | "1m" | "1y" | "all";
+
+export interface WorkQuery {
+  q?: string;
+  types?: WorkType[];
+  categories?: CategoryId[];
+  issueId?: string;
+  creatorId?: string;
+  period?: WorkPeriod;
+  sourcedOnly?: boolean;
+  excludeAi?: boolean;
+  editorsPickOnly?: boolean;
+  sort?: WorkSort;
+  page?: number;
+  perPage?: number;
+}
+
+export type IssueSort = "attention" | "newest" | "works";
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  perPage: number;
+  totalPages: number;
+}
+
+/** 表示用に関連情報を結合した作品 */
+export interface WorkWithRelations extends Work {
+  issue: Issue;
+  creator: Creator;
+}
+
+export interface IssueWithStats extends Issue {
+  workCount: number;
+  /** 30日間の注目度スコア合計 */
+  attention30d: number;
+  /** 前週比（%） */
+  weekChange: number;
+  /** この問題に結び付いた「市民の関心」（新しい順） */
+  citizenInterests: CitizenInterest[];
+}
+
+export interface CreatorWithStats extends Creator {
+  workCount: number;
+  totalLikes: number;
+}

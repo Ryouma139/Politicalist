@@ -1,0 +1,489 @@
+import { monthKey } from "@/lib/billing";
+import type {
+  AdminComment,
+  AdminCommentQuery,
+  AdminWorkQuery,
+  CategoryId,
+  Comment,
+  CommentModeration,
+  CommentStatus,
+  CreatorPermission,
+  CreatorWithStats,
+  IssueWithStats,
+  ModerationAction,
+  NewWorkInput,
+  Paginated,
+  Poll,
+  Work,
+  WorkModeration,
+  WorkQuery,
+  WorkStatus,
+  WorkType,
+  WorkWithRelations,
+} from "@/lib/types";
+import {
+  COMMENT_STATUSES,
+  COMMENT_TRANSITIONS,
+  InvalidTransitionError,
+  WORK_STATUSES,
+  WORK_TRANSITIONS,
+} from "@/lib/moderation";
+import { weekOverWeek } from "@/lib/attention";
+import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
+import * as data from "./mock-data";
+import type { Repository } from "./types";
+
+const DAY = 24 * 60 * 60 * 1000;
+const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
+
+type StoredComment = Comment & { status: CommentStatus };
+
+function paginate<T>(list: T[], page = 1, perPage = 20) {
+  const totalPages = Math.max(1, Math.ceil(list.length / perPage));
+  const p = Math.min(Math.max(1, page), totalPages);
+  return { items: list.slice((p - 1) * perPage, p * perPage), total: list.length, page: p, perPage, totalPages };
+}
+
+/** インメモリ実装。サーバー再起動で投票などの変更は失われる。 */
+export class MockRepository implements Repository {
+  private polls: Poll[] = structuredClone(data.polls);
+  private pollVotes = new Map<string, string>(); // `${pollId}:${userId}` -> optionId
+  private likes = new Set<string>(); // `${userId}:${workId}`（現在いいね中）
+  /** 一度でもいいねした組み合わせ。累計はこれで数え、取り消しても消さない */
+  private everLiked = new Set<string>();
+  /** 累計の初期値：開設以来のいいね（サンプルでは作品の初期いいね数の合計とみなす） */
+  private cumulativeLikes = data.works.reduce((sum, w) => sum + w.likes, 0);
+  private follows = new Set<string>(); // `${userId}:${creatorId}`
+  private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
+  private moderationLog: ModerationAction[] = [];
+  private submissions = [...data.submissions];
+  /** 支払い済み `${creatorId}:${month}:${ruleId}`。決済が未実装のため常に空 */
+  private payments = new Set<string>();
+  private seq = 0;
+
+  private nextId(prefix: string) {
+    this.seq += 1;
+    return `${prefix}-${Date.now().toString(36)}-${this.seq}`;
+  }
+
+  private work(id: string): Work {
+    const w = data.works.find((x) => x.id === id);
+    if (!w) throw new Error("work not found");
+    return w;
+  }
+
+  /** いいね・コメントは公開中の作品にだけできる */
+  private publishedWork(id: string): Work {
+    const w = this.work(id);
+    if (w.status !== "published") throw new Error("work not found");
+    return w;
+  }
+
+  private published() {
+    return data.works.filter((w) => w.status === "published");
+  }
+
+  private log(entry: Omit<ModerationAction, "id" | "createdAt" | "actorName"> & { actorUserId: string }) {
+    const { actorUserId, ...rest } = entry;
+    this.moderationLog.unshift({
+      ...rest,
+      id: this.nextId("ma"),
+      actorName: data.users.find((u) => u.id === actorUserId)?.name ?? null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  private creator(id: string) {
+    const c = data.creators.find((x) => x.id === id);
+    if (!c) throw new Error("creator not found");
+    return c;
+  }
+
+  private withStats(issueId: string): IssueWithStats {
+    const issue = data.issues.find((i) => i.id === issueId)!;
+    return {
+      ...issue,
+      workCount: this.published().filter((w) => w.issueId === issue.id).length,
+      attention30d: Math.round(issue.attentionSeries.reduce((a, b) => a + b, 0)),
+      weekChange: weekOverWeek(issue.attentionSeries).change,
+      citizenInterests: citizenInterests(this.polls)
+        .filter((c) => c.issueId === issue.id)
+        .sort((a, b) => b.endsAt.localeCompare(a.endsAt)),
+    };
+  }
+
+  private withRelations(work: Work): WorkWithRelations {
+    return {
+      ...work,
+      issue: data.issues.find((i) => i.id === work.issueId)!,
+      creator: data.creators.find((c) => c.id === work.creatorId)!,
+    };
+  }
+
+  /** 種別・カテゴリ以外の条件で絞り込む（ファセット計算でも再利用） */
+  private filterBase(q: WorkQuery, now = Date.now()): Work[] {
+    return this.published().filter((w) => {
+      const issue = data.issues.find((i) => i.id === w.issueId)!;
+      if (q.q) {
+        const needle = q.q.toLowerCase();
+        const hay = [w.title, w.description, issue.title, issue.summary].join(" ").toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      if (q.issueId && w.issueId !== q.issueId) return false;
+      if (q.creatorId && w.creatorId !== q.creatorId) return false;
+      if (q.period && q.period !== "all") {
+        if (now - new Date(w.publishedAt).getTime() > periodMs[q.period]) return false;
+      }
+      if (q.sourcedOnly && w.sources.length === 0) return false;
+      if (q.excludeAi && w.aiGenerated) return false;
+      if (q.editorsPickOnly && !w.editorsPick) return false;
+      return true;
+    });
+  }
+
+  private issueCategory(w: Work): CategoryId {
+    return data.issues.find((i) => i.id === w.issueId)!.categoryId;
+  }
+
+  async listCategories() {
+    return data.categories;
+  }
+
+  async listIssues(opts: Parameters<Repository["listIssues"]>[0] = {}) {
+    let list = data.issues.map((i) => this.withStats(i.id));
+    if (opts.categoryId) list = list.filter((i) => i.categoryId === opts.categoryId);
+    if (opts.q) {
+      const needle = opts.q.toLowerCase();
+      list = list.filter((i) => `${i.title} ${i.summary}`.toLowerCase().includes(needle));
+    }
+    const sort = opts.sort ?? "attention";
+    list.sort((a, b) => {
+      if (sort === "newest") return b.updatedAt.localeCompare(a.updatedAt);
+      if (sort === "works") return b.workCount - a.workCount;
+      return b.attention30d - a.attention30d;
+    });
+    return opts.limit ? list.slice(0, opts.limit) : list;
+  }
+
+  async getIssueBySlug(slug: string) {
+    const issue = data.issues.find((i) => i.slug === slug);
+    return issue ? this.withStats(issue.id) : null;
+  }
+
+  async countIssues() {
+    return data.issues.length;
+  }
+
+  async searchWorks(q: WorkQuery): Promise<Paginated<WorkWithRelations>> {
+    let list = this.filterBase(q);
+    if (q.types?.length) list = list.filter((w) => q.types!.includes(w.type));
+    if (q.categories?.length) list = list.filter((w) => q.categories!.includes(this.issueCategory(w)));
+
+    const sort = q.sort ?? "popular";
+    list = [...list].sort((a, b) => {
+      if (sort === "newest") return b.publishedAt.localeCompare(a.publishedAt);
+      if (sort === "comments") return b.comments - a.comments;
+      return b.likes - a.likes;
+    });
+
+    const perPage = q.perPage ?? 8;
+    const totalPages = Math.max(1, Math.ceil(list.length / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const items = list.slice((page - 1) * perPage, page * perPage).map((w) => this.withRelations(w));
+    return { items, total: list.length, page, perPage, totalPages };
+  }
+
+  async getWork(id: string, opts: { includeUnpublished?: boolean } = {}) {
+    const work = data.works.find((w) => w.id === id && (opts.includeUnpublished || w.status === "published"));
+    return work ? this.withRelations(work) : null;
+  }
+
+  async countWorks() {
+    return this.published().length;
+  }
+
+  async workFacets(q: WorkQuery) {
+    const base = this.filterBase(q);
+    const types = Object.fromEntries(
+      (["one-panel", "four-panel", "illustration", "column", "video"] as WorkType[]).map((t) => [
+        t,
+        base.filter(
+          (w) => w.type === t && (!q.categories?.length || q.categories.includes(this.issueCategory(w))),
+        ).length,
+      ]),
+    ) as Record<WorkType, number>;
+    const categories = Object.fromEntries(
+      data.categories.map((c) => [
+        c.id,
+        base.filter(
+          (w) => this.issueCategory(w) === c.id && (!q.types?.length || q.types.includes(w.type)),
+        ).length,
+      ]),
+    ) as Record<CategoryId, number>;
+    return { types, categories };
+  }
+
+  async listCreators(opts: { limit?: number } = {}): Promise<CreatorWithStats[]> {
+    const list = data.creators
+      .map((c) => this.creatorStats(c.id)!)
+      .sort((a, b) => b.followers - a.followers);
+    return opts.limit ? list.slice(0, opts.limit) : list;
+  }
+
+  private creatorStats(id: string): CreatorWithStats | null {
+    const c = data.creators.find((x) => x.id === id);
+    if (!c) return null;
+    const ws = this.published().filter((w) => w.creatorId === id);
+    return { ...c, workCount: ws.length, totalLikes: ws.reduce((a, w) => a + w.likes, 0) };
+  }
+
+  async getCreator(id: string) {
+    return this.creatorStats(id);
+  }
+
+  async listNews(limit = 3) {
+    return data.news.slice(0, limit);
+  }
+
+  async getActivePoll() {
+    return this.polls.find((p) => isPollOpen(p)) ?? null;
+  }
+
+  async listPolls() {
+    return [...this.polls].sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  }
+
+  async vote(pollId: string, optionId: string, userId: string) {
+    const poll = this.polls.find((p) => p.id === pollId);
+    if (!poll) throw new Error("poll not found");
+    if (!isPollOpen(poll)) throw new Error("poll closed");
+    const option = poll.options.find((o) => o.id === optionId);
+    if (!option) throw new Error("option not found");
+    const key = `${pollId}:${userId}`;
+    if (this.pollVotes.has(key)) throw new Error("already voted");
+    this.pollVotes.set(key, optionId);
+    option.votes += 1;
+    return poll;
+  }
+
+  async getUserVote(pollId: string, userId: string) {
+    return this.pollVotes.get(`${pollId}:${userId}`) ?? null;
+  }
+
+  async getCurrentFeature() {
+    return data.feature;
+  }
+
+  // ---- ユーザー ----
+
+  async getUser(id: string) {
+    return data.users.find((u) => u.id === id) ?? null;
+  }
+
+  async listDemoUsers() {
+    return data.users;
+  }
+
+  // ---- いいね・コメント・フォロー ----
+
+  async toggleLike(userId: string, workId: string) {
+    const w = this.publishedWork(workId);
+    const key = `${userId}:${workId}`;
+    const liked = !this.likes.has(key);
+    if (liked) this.likes.add(key);
+    else this.likes.delete(key);
+    w.likes = Math.max(0, w.likes + (liked ? 1 : -1));
+    if (liked && !this.everLiked.has(key)) {
+      this.everLiked.add(key);
+      this.cumulativeLikes += 1;
+    }
+    return { liked, likes: w.likes };
+  }
+
+  async getCumulativeLikes() {
+    return this.cumulativeLikes;
+  }
+
+  async hasLiked(userId: string, workId: string) {
+    return this.likes.has(`${userId}:${workId}`);
+  }
+
+  async listComments(workId: string) {
+    return this.comments
+      .filter((c) => c.workId === workId && c.status === "visible")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(({ status: _status, ...c }) => c);
+  }
+
+  async addComment(userId: string, workId: string, body: string) {
+    const w = this.publishedWork(workId);
+    const user = data.users.find((u) => u.id === userId);
+    if (!user) throw new Error("user not found");
+    const comment: StoredComment = {
+      id: this.nextId("cm"),
+      workId,
+      userId,
+      authorName: user.name,
+      body,
+      createdAt: new Date().toISOString(),
+      status: "visible",
+    };
+    this.comments.push(comment);
+    w.comments += 1;
+    const { status: _status, ...rest } = comment;
+    return rest;
+  }
+
+  async toggleFollow(userId: string, creatorId: string) {
+    const c = this.creator(creatorId);
+    const key = `${userId}:${creatorId}`;
+    const following = !this.follows.has(key);
+    if (following) this.follows.add(key);
+    else this.follows.delete(key);
+    c.followers = Math.max(0, c.followers + (following ? 1 : -1));
+    return { following, followers: c.followers };
+  }
+
+  async listFollowing(userId: string) {
+    return [...this.follows].filter((k) => k.startsWith(`${userId}:`)).map((k) => k.slice(userId.length + 1));
+  }
+
+  // ---- 投稿・課金・作成権限 ----
+
+  async countSubmissions(creatorId: string, month: string) {
+    const counts: Record<WorkType, number> = { "one-panel": 0, "four-panel": 0, illustration: 0, column: 0, video: 0 };
+    for (const s of this.submissions) {
+      if (s.creatorId === creatorId && monthKey(s.submittedAt) === month) counts[s.type] += 1;
+    }
+    return counts;
+  }
+
+  async listPaidBillingRules(creatorId: string, month: string) {
+    const prefix = `${creatorId}:${month}:`;
+    return [...this.payments].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+  }
+
+  async createWork(creatorId: string, input: NewWorkInput) {
+    this.creator(creatorId);
+    const now = new Date().toISOString();
+    const work: Work = {
+      id: this.nextId("w"),
+      title: input.title,
+      type: input.type,
+      description: input.description,
+      issueId: input.issueId,
+      creatorId,
+      imageUrl: null,
+      publishedAt: now,
+      likes: 0,
+      comments: 0,
+      sources: input.sourceUrls.map((url) => ({ title: url, publisher: "投稿者による出典", url, publishedAt: now })),
+      aiGenerated: input.aiGenerated,
+      editorsPick: false,
+      status: "pending",
+    };
+    data.works.push(work);
+    this.submissions.push({ id: this.nextId("s"), creatorId, workId: work.id, type: work.type, submittedAt: now });
+    return work;
+  }
+
+  async listCreatorWorks(creatorId: string) {
+    return data.works
+      .filter((w) => w.creatorId === creatorId && w.status !== "deleted")
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
+
+  async reconfirmPermission(creatorId: string): Promise<CreatorPermission> {
+    const c = this.creator(creatorId);
+    if (c.permission.suspended) throw new Error("suspended");
+    c.permission = { ...c.permission, verifiedAt: new Date().toISOString(), reviewRequested: false, note: undefined };
+    return c.permission;
+  }
+
+  async updatePermission(creatorId: string, patch: Partial<Pick<CreatorPermission, "reviewRequested" | "suspended" | "note">>) {
+    const c = this.creator(creatorId);
+    c.permission = { ...c.permission, ...patch };
+    return c.permission;
+  }
+  // ---- 運営による作品・コメントの管理 ----
+
+  async listWorksForAdmin(q: AdminWorkQuery) {
+    const status = q.status ?? "pending";
+    const needle = q.q?.toLowerCase();
+    const list = data.works
+      .filter((w) => w.status === status)
+      .filter((w) => !needle || `${w.title} ${w.description}`.toLowerCase().includes(needle))
+      .sort((a, b) =>
+        status === "pending" ? a.publishedAt.localeCompare(b.publishedAt) : b.publishedAt.localeCompare(a.publishedAt),
+      );
+    const page = paginate(list, q.page, q.perPage);
+    return { ...page, items: page.items.map((w) => this.withRelations(w)) };
+  }
+
+  async countWorksByStatus() {
+    const counts = Object.fromEntries(WORK_STATUSES.map((s) => [s, 0])) as Record<WorkStatus, number>;
+    for (const w of data.works) counts[w.status] += 1;
+    return counts;
+  }
+
+  async moderateWork(workId: string, action: WorkModeration, actorUserId: string, reason?: string) {
+    const w = this.work(workId);
+    const t = WORK_TRANSITIONS[action];
+    if (!t.from.includes(w.status)) throw new InvalidTransitionError(w.status, action);
+    const from = w.status;
+    w.status = t.to;
+    if (action === "approve" && from === "pending") w.publishedAt = new Date().toISOString();
+    w.moderationNote = t.to === "published" ? undefined : reason || w.moderationNote;
+    this.log({ targetType: "work", targetId: w.id, targetLabel: w.title, action, fromStatus: from, toStatus: t.to, reason: reason ?? null, actorUserId });
+    return w;
+  }
+
+  async setEditorsPick(workId: string, pick: boolean, actorUserId: string) {
+    const w = this.work(workId);
+    if (w.editorsPick !== pick) {
+      w.editorsPick = pick;
+      this.log({ targetType: "work", targetId: w.id, targetLabel: w.title, action: pick ? "pick" : "unpick", fromStatus: null, toStatus: null, reason: null, actorUserId });
+    }
+    return w;
+  }
+
+  private toAdminComment(c: StoredComment): AdminComment {
+    return { ...c, workTitle: data.works.find((w) => w.id === c.workId)?.title ?? "" };
+  }
+
+  async listCommentsForAdmin(q: AdminCommentQuery) {
+    const status = q.status ?? "visible";
+    const needle = q.q?.toLowerCase();
+    const list = this.comments
+      .filter((c) => c.status === status)
+      .filter((c) => !needle || `${c.body} ${c.authorName}`.toLowerCase().includes(needle))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const page = paginate(list, q.page, q.perPage);
+    return { ...page, items: page.items.map((c) => this.toAdminComment(c)) };
+  }
+
+  async countCommentsByStatus() {
+    const counts = Object.fromEntries(COMMENT_STATUSES.map((s) => [s, 0])) as Record<CommentStatus, number>;
+    for (const c of this.comments) counts[c.status] += 1;
+    return counts;
+  }
+
+  async moderateComment(commentId: string, action: CommentModeration, actorUserId: string, reason?: string) {
+    const c = this.comments.find((x) => x.id === commentId);
+    if (!c) throw new Error("comment not found");
+    const t = COMMENT_TRANSITIONS[action];
+    if (!t.from.includes(c.status)) throw new InvalidTransitionError(c.status, action);
+    const from = c.status;
+    c.status = t.to;
+    // 作品のコメント数は表示中のものだけを数える（DB 版はトリガーで同じことをする）
+    const w = data.works.find((x) => x.id === c.workId);
+    if (w && from === "visible") w.comments = Math.max(0, w.comments - 1);
+    if (w && t.to === "visible") w.comments += 1;
+    this.log({ targetType: "comment", targetId: c.id, targetLabel: c.body.slice(0, 40), action, fromStatus: from, toStatus: t.to, reason: reason ?? null, actorUserId });
+    return this.toAdminComment(c);
+  }
+
+  async listModerationActions(opts: { limit?: number; targetId?: string } = {}) {
+    return this.moderationLog.filter((a) => !opts.targetId || a.targetId === opts.targetId).slice(0, opts.limit ?? 50);
+  }
+}

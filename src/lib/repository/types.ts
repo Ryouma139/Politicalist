@@ -1,0 +1,136 @@
+import type {
+  AdminComment,
+  AdminCommentQuery,
+  AdminWorkQuery,
+  Category,
+  CategoryId,
+  Comment,
+  CommentModeration,
+  CommentStatus,
+  CreatorPermission,
+  CreatorWithStats,
+  Feature,
+  IssueSort,
+  IssueWithStats,
+  ModerationAction,
+  NewWorkInput,
+  NewsItem,
+  Paginated,
+  Poll,
+  User,
+  Work,
+  WorkModeration,
+  WorkQuery,
+  WorkStatus,
+  WorkType,
+  WorkWithRelations,
+} from "@/lib/types";
+
+import type { RuleStatus } from "@/lib/billing";
+
+/**
+ * 投稿の保存時に、課金の上限判定で止まったときのエラー。
+ * DB 版は「件数の判定と保存」をクリエイター単位のロックの中で行うため、
+ * 画面側の事前チェックをすり抜けた同時投稿もここで止まる。
+ */
+export class PaymentRequiredError extends Error {
+  constructor(readonly status: RuleStatus) {
+    super("payment_required");
+    this.name = "PaymentRequiredError";
+  }
+}
+
+/**
+ * データアクセスの抽象インターフェース。
+ * 実装はインメモリの MockRepository と、Supabase（PostgreSQL）の PostgresRepository。
+ * どちらを使うかは ./index.ts の getRepository() が環境変数 DATA_SOURCE で切り替える。
+ */
+export interface Repository {
+  listCategories(): Promise<Category[]>;
+
+  listIssues(opts?: {
+    sort?: IssueSort;
+    categoryId?: CategoryId;
+    q?: string;
+    limit?: number;
+  }): Promise<IssueWithStats[]>;
+  getIssueBySlug(slug: string): Promise<IssueWithStats | null>;
+  countIssues(): Promise<number>;
+
+  searchWorks(query: WorkQuery): Promise<Paginated<WorkWithRelations>>;
+  /**
+   * 既定では公開中の作品だけを返す。includeUnpublished を付けると、承認待ち・非公開・差し戻し・削除済みも返す
+   * （投稿したクリエイター本人と運営の表示用。見せてよいかの判定は呼び出し側）
+   */
+  getWork(id: string, opts?: { includeUnpublished?: boolean }): Promise<WorkWithRelations | null>;
+  countWorks(): Promise<number>;
+  /** 検索条件を作品種別/カテゴリ以外で適用したときのファセット件数 */
+  workFacets(query: WorkQuery): Promise<{
+    types: Record<WorkType, number>;
+    categories: Record<CategoryId, number>;
+  }>;
+
+  listCreators(opts?: { limit?: number }): Promise<CreatorWithStats[]>;
+  getCreator(id: string): Promise<CreatorWithStats | null>;
+
+  listNews(limit?: number): Promise<NewsItem[]>;
+  /** 投票受付中のテーマ（なければ null） */
+  getActivePoll(): Promise<Poll | null>;
+  /** すべてのテーマ（新しい順）。締め切り済みの結果は「市民の関心」の判定に使う */
+  listPolls(): Promise<Poll[]>;
+  /** 1ユーザー1票。投票済み・受付期間外ならエラー */
+  vote(pollId: string, optionId: string, userId: string): Promise<Poll>;
+  getUserVote(pollId: string, userId: string): Promise<string | null>;
+  getCurrentFeature(): Promise<Feature | null>;
+
+  // ---- ユーザー ----
+  getUser(id: string): Promise<User | null>;
+  listDemoUsers(): Promise<User[]>;
+
+  // ---- いいね・コメント・フォロー（すべてログインユーザーのみ。権限判定は呼び出し側） ----
+  toggleLike(userId: string, workId: string): Promise<{ liked: boolean; likes: number }>;
+  /**
+   * サイト全体のいいねの累計（稼働期間の判定に使う）。取り消し・作品削除では減らない。
+   * 同じユーザーが同じ作品に付けたいいねは、付け直しても1回として数える。
+   */
+  getCumulativeLikes(): Promise<number>;
+  hasLiked(userId: string, workId: string): Promise<boolean>;
+  listComments(workId: string): Promise<Comment[]>;
+  addComment(userId: string, workId: string, body: string): Promise<Comment>;
+  toggleFollow(userId: string, creatorId: string): Promise<{ following: boolean; followers: number }>;
+  listFollowing(userId: string): Promise<string[]>;
+
+  // ---- 投稿・課金・作成権限 ----
+  /** 指定した月（"YYYY-MM"、日本時間）の種別ごとの投稿数 */
+  countSubmissions(creatorId: string, month: string): Promise<Record<WorkType, number>>;
+  /** その月の料金を支払い済みの課金ルールID（lib/billing.ts の BillingRule.id） */
+  listPaidBillingRules(creatorId: string, month: string): Promise<string[]>;
+  /** 新しい作品は承認待ち（pending）で保存する。課金の件数判定もここで行う */
+  createWork(creatorId: string, input: NewWorkInput): Promise<Work>;
+  /** クリエイター本人の作品（削除済みを除くすべての状態。新しい順） */
+  listCreatorWorks(creatorId: string): Promise<Work[]>;
+  /** クリエイター本人による作成権限の再確認。確認日時を更新し、要求フラグを解除する */
+  reconfirmPermission(creatorId: string): Promise<CreatorPermission>;
+  /** 運営による操作 */
+  updatePermission(
+    creatorId: string,
+    patch: Partial<Pick<CreatorPermission, "reviewRequested" | "suspended" | "note">>,
+    actorUserId?: string,
+  ): Promise<CreatorPermission>;
+
+  // ---- 運営による作品・コメントの管理（権限判定は呼び出し側。ルールは lib/moderation.ts） ----
+  /** 状態ごとの作品一覧。承認待ちは古い順（先に来たものから審査する）、それ以外は新しい順 */
+  listWorksForAdmin(query: AdminWorkQuery): Promise<Paginated<WorkWithRelations>>;
+  countWorksByStatus(): Promise<Record<WorkStatus, number>>;
+  /**
+   * 作品の状態を変え、操作履歴を残す。状態に合わない操作は InvalidTransitionError。
+   * 初めて承認したときに掲載日時（publishedAt）を承認した日時にする
+   */
+  moderateWork(workId: string, action: WorkModeration, actorUserId: string, reason?: string): Promise<Work>;
+  setEditorsPick(workId: string, pick: boolean, actorUserId: string): Promise<Work>;
+  listCommentsForAdmin(query: AdminCommentQuery): Promise<Paginated<AdminComment>>;
+  countCommentsByStatus(): Promise<Record<CommentStatus, number>>;
+  moderateComment(commentId: string, action: CommentModeration, actorUserId: string, reason?: string): Promise<AdminComment>;
+  /** 運営の操作履歴（新しい順） */
+  listModerationActions(opts?: { limit?: number; targetId?: string }): Promise<ModerationAction[]>;
+}
