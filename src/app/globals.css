@@ -539,3 +539,17 @@ details[open] > .filter-more { display: none; }
 .mod-note { font-size: 12px; color: var(--danger); margin-top: 4px; }
 .comment-body { white-space: pre-wrap; word-break: break-word; max-width: 420px; }
 .plain-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+
+/* ---- 読み込み中の表示（loading.tsx・NavProgress） ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.skeleton { display: block; background: linear-gradient(90deg, #eceef1 0%, #f6f7f9 50%, #eceef1 100%); background-size: 200% 100%; border-radius: 4px; animation: skeleton-shine 1.4s ease-in-out infinite; }
+.skeleton-card { overflow: hidden; }
+@keyframes skeleton-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.nav-progress { position: fixed; top: 0; left: 0; height: 3px; z-index: 1000; background: var(--primary); box-shadow: 0 0 6px rgba(30, 107, 69, 0.5); pointer-events: none; }
+.nav-progress-loading { width: 85%; animation: nav-progress-grow 8s cubic-bezier(0.1, 0.6, 0.2, 1) forwards; }
+.nav-progress-done { width: 100%; opacity: 0; transition: width 0.15s ease-out, opacity 0.3s ease 0.15s; }
+@keyframes nav-progress-grow { from { width: 0; } to { width: 85%; } }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+  .nav-progress-loading { animation: none; width: 60%; }
+}

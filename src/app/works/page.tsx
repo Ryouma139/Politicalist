@@ -4,7 +4,7 @@ import { AutoSubmitForm } from "@/components/AutoSubmitForm";
 import { PageHeader } from "@/components/Breadcrumb";
 import { Pagination } from "@/components/Pagination";
 import { WorkCard, WorkRow } from "@/components/WorkCard";
-import { categoryNames, workTypeLabels } from "@/lib/format";
+import { categoryNames, POSTABLE_WORK_TYPES, workTypeLabels } from "@/lib/format";
 import { getRepository } from "@/lib/repository";
 import type { CategoryId, WorkPeriod, WorkType } from "@/lib/types";
 import { parseWorksParams, periodLabels, sortLabels, worksHref, type RawSearchParams } from "@/lib/work-query";
@@ -62,7 +62,7 @@ export default async function WorksPage({ searchParams }: { searchParams: Promis
       <PageHeader
         crumbs={[{ label: "ホーム", href: "/" }, { label: "作品DB" }]}
         title="作品データベース"
-        lead={`漫画・イラスト・コラムなど、社会問題に紐づいた風刺作品を検索できます。掲載 ${totalWorks.toLocaleString("ja-JP")} 件`}
+        lead={`イラスト・動画など、社会問題に紐づいた風刺作品を検索できます。掲載 ${totalWorks.toLocaleString("ja-JP")} 件`}
       >
         <div className="page-search" role="search">
           <input
@@ -92,7 +92,7 @@ export default async function WorksPage({ searchParams }: { searchParams: Promis
 
             <fieldset className="filter-group">
               <legend className="filter-title">作品の種類</legend>
-              {(Object.keys(workTypeLabels) as WorkType[]).map(typeCheckbox)}
+              {POSTABLE_WORK_TYPES.map(typeCheckbox)}
             </fieldset>
 
             <fieldset className="filter-group">

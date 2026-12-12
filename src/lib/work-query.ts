@@ -1,9 +1,9 @@
 import type { CategoryId, WorkPeriod, WorkQuery, WorkSort, WorkType } from "./types";
-import { categoryNames, workTypeLabels } from "./format";
+import { categoryNames, POSTABLE_WORK_TYPES } from "./format";
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
 
-const workTypes = Object.keys(workTypeLabels) as WorkType[];
+const workTypes = POSTABLE_WORK_TYPES;
 const categoryIds = Object.keys(categoryNames) as CategoryId[];
 const periods: WorkPeriod[] = ["24h", "1w", "1m", "1y", "all"];
 const sorts: WorkSort[] = ["popular", "newest", "comments"];

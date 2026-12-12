@@ -504,7 +504,8 @@ export class PostgresRepository implements Repository {
       select n.id, n.title, n.published_at, n.issue_id,
              coalesce(array_agg(nw.work_id order by nw.work_id) filter (where nw.work_id is not null), '{}') as work_ids
       from news_items n
-      left join news_item_works nw on nw.news_id = n.id
+      left join news_item_works nw
+        on nw.news_id = n.id and exists (select 1 from works w where w.id = nw.work_id and w.status = 'published')
       group by n.id
       order by n.published_at desc
       limit ${limit}

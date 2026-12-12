@@ -1,5 +1,11 @@
 import type { CategoryId, TrendDirection, WorkType } from "./types";
 
+/**
+ * 今投稿できる作品の種類（2026-12 決定：イラストと動画のみ）。投稿フォーム・作品DBの絞り込みはこれだけを出す。
+ * 1コマ・4コマ・コラムは DB の値としては残す（過去の記録の表示のため）が、新しくは選べない。
+ */
+export const POSTABLE_WORK_TYPES: WorkType[] = ["illustration", "video"];
+
 export const workTypeLabels: Record<WorkType, string> = {
   "one-panel": "1コマ漫画",
   "four-panel": "4コマ・ストーリー漫画",

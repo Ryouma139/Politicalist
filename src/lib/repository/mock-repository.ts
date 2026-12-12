@@ -104,6 +104,10 @@ export class MockRepository implements Repository {
     return {
       ...issue,
       workCount: this.published().filter((w) => w.issueId === issue.id).length,
+      // DB 版と同じく、関連する公開中の作品のコメント数の合計（「議論 ○件」の定義は未決）
+      discussionCount: this.published()
+        .filter((w) => w.issueId === issue.id)
+        .reduce((sum, w) => sum + w.comments, 0),
       attention30d: Math.round(issue.attentionSeries.reduce((a, b) => a + b, 0)),
       weekChange: weekOverWeek(issue.attentionSeries).change,
       citizenInterests: citizenInterests(this.polls)
@@ -181,9 +185,10 @@ export class MockRepository implements Repository {
 
     const sort = q.sort ?? "popular";
     list = [...list].sort((a, b) => {
+      // 同じ数のときは新しい順（DB 版と同じ並べ方）
       if (sort === "newest") return b.publishedAt.localeCompare(a.publishedAt);
-      if (sort === "comments") return b.comments - a.comments;
-      return b.likes - a.likes;
+      if (sort === "comments") return b.comments - a.comments || b.publishedAt.localeCompare(a.publishedAt);
+      return b.likes - a.likes || b.publishedAt.localeCompare(a.publishedAt);
     });
 
     const perPage = q.perPage ?? 8;
@@ -242,7 +247,8 @@ export class MockRepository implements Repository {
   }
 
   async listNews(limit = 3) {
-    return data.news.slice(0, limit);
+    const published = new Set(this.published().map((w) => w.id));
+    return data.news.slice(0, limit).map((n) => ({ ...n, relatedWorkIds: n.relatedWorkIds.filter((id) => published.has(id)) }));
   }
 
   async getActivePoll() {

@@ -56,7 +56,7 @@ export default async function AdminCreatorsPage() {
                 <th>クリエイター</th>
                 <th>作成権限</th>
                 <th>前回の確認 / 期限</th>
-                <th>今月の投稿（漫画 / イラスト）</th>
+                <th>今月のイラスト投稿</th>
                 <th>操作</th>
               </tr>
             </thead>

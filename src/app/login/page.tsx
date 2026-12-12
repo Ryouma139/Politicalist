@@ -96,7 +96,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <h2>アカウントでできること</h2>
             <AccessTable />
             <p className="muted small" style={{ marginTop: 10 }}>
-              作品の投稿にはクリエイター登録が必要です（登録の受け付けは準備中）。クリエイターの漫画・イラストの投稿は、月間の投稿数が多い場合に有料になります。
+              作品の投稿にはクリエイター登録が必要です（登録の受け付けは準備中）。クリエイターのイラストの投稿は、月間の投稿数が多い場合に有料になります。
             </p>
           </section>
         </aside>

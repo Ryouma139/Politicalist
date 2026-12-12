@@ -48,7 +48,7 @@ export function BillingPanel({ month, statuses }: { month: string; statuses: Rul
       </ul>
       <p className="muted small">
         日本時間の暦月ごとに、受け付けた投稿の数を種類別に数えます。各種類とも{statuses[0]?.rule.threshold ?? 30}
-        件目からは、その月の料金を支払うまで投稿できません。投稿を削除しても件数は減りません。風刺コラム・動画は対象外です。
+        件目からは、その月の料金を支払うまで投稿できません。投稿を削除しても件数は減りません。動画は対象外です。
         決済機能は準備中です。
       </p>
     </section>

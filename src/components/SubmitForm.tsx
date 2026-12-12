@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { submitWork, type FormState } from "@/app/actions";
 import { blockingRule, evaluateBilling, paymentRequiredMessage } from "@/lib/billing";
-import { workTypeLabels } from "@/lib/format";
+import { POSTABLE_WORK_TYPES, workTypeLabels } from "@/lib/format";
 import type { WorkType } from "@/lib/types";
 
 export function SubmitForm({
@@ -19,7 +19,7 @@ export function SubmitForm({
   paidRuleIds: string[];
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(submitWork, null);
-  const [type, setType] = useState<WorkType>("one-panel");
+  const [type, setType] = useState<WorkType>("illustration");
 
   // 選んだ種類が課金の上限に達していて未払いなら、投稿をエラーにする（サーバー側でも同じ判定）
   const blocked = blockingRule(counts, type, paidRuleIds);
@@ -34,9 +34,9 @@ export function SubmitForm({
       <div className="form-field">
         <label htmlFor="type">作品の種類</label>
         <select id="type" name="type" value={type} onChange={(e) => setType(e.target.value as WorkType)}>
-          {Object.entries(workTypeLabels).map(([k, v]) => (
+          {POSTABLE_WORK_TYPES.map((k) => (
             <option key={k} value={k}>
-              {v}
+              {workTypeLabels[k]}
             </option>
           ))}
         </select>
@@ -47,7 +47,7 @@ export function SubmitForm({
           </div>
         )}
         {!blocked && anyBlocked && (
-          <span className="form-hint">上限に達した種類以外（例：風刺コラム・動画）は投稿できます。</span>
+          <span className="form-hint">上限に達した種類以外（動画）は投稿できます。</span>
         )}
       </div>
       <div className="form-field">

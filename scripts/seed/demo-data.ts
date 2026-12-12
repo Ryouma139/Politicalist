@@ -182,7 +182,7 @@ export async function seedDemoData(sql: Sql, createAuthUser: CreateAuthUser, log
       const [r] = await tx<{ id: string }[]>`
         insert into works (title, type, description, issue_id, creator_id, status, ai_generated, editors_pick,
                            like_count, comment_count, published_at, created_at)
-        values (${w.title}, ${w.type}, ${w.description}, ${iid(w.issueId)}, ${cid(w.creatorId)}, 'published',
+        values (${w.title}, ${w.type}, ${w.description}, ${iid(w.issueId)}, ${cid(w.creatorId)}, ${w.status}::work_status,
                 ${w.aiGenerated}, ${w.editorsPick}, ${w.likes}, ${Math.max(0, w.comments - seeded)},
                 ${toTimestamp(w.publishedAt)}, ${toTimestamp(w.publishedAt)})
         returning id

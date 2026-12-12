@@ -15,12 +15,11 @@ export interface BillingRule {
 }
 
 /**
- * - 漫画（1コマ・4コマ）とイラストを別々に数え、それぞれ月30件以上で課金対象。
- * - 風刺コラム・動画は課金の対象外（ルールに含めていない）。
+ * - イラストを月30件以上投稿した月は課金対象（2026-12 に作品の種類をイラストと動画だけにしたため、漫画のルールは外した）。
+ * - 動画は課金の対象外（ルールに含めていない）。
  * 対象を変えるときは types を、件数を変えるときは threshold を編集する。
  */
 export const BILLING_RULES: BillingRule[] = [
-  { id: "manga", label: "漫画（1コマ・4コマ）", types: ["one-panel", "four-panel"], threshold: 30, feeYen: null },
   { id: "illustration", label: "イラスト", types: ["illustration"], threshold: 30, feeYen: null },
 ];
 

@@ -17,6 +17,7 @@ import type {
   Work,
   WorkType,
 } from "@/lib/types";
+import { POSTABLE_WORK_TYPES } from "@/lib/format";
 import { issueDetails } from "./issue-details";
 
 export const categories: Category[] = [
@@ -232,10 +233,10 @@ const perm = (verifiedDaysAgo: number, extra: Partial<CreatorPermission> = {}): 
 });
 
 export const creators: Creator[] = [
-  { id: "c1", name: "風刺マン", initial: "風", bio: "政治と税をテーマに1コマ漫画を描いています。", followers: 31000, permission: perm(10) },
+  { id: "c1", name: "風刺マン", initial: "風", bio: "政治と税をテーマに風刺イラストを描いています。", followers: 31000, permission: perm(10) },
   { id: "c2", name: "社会風刺士", initial: "社", bio: "国会・行政ウォッチャー。イラスト中心。", followers: 24000, permission: perm(80) },
   { id: "c3", name: "エコ風刺家", initial: "エ", bio: "環境・エネルギー問題を描くイラストレーター。", followers: 12000, permission: perm(30) },
-  { id: "c4", name: "家計簿まんが部", initial: "家", bio: "家計目線で物価と賃金を描く4コマ漫画ユニット。", followers: 18000, permission: perm(45) },
+  { id: "c4", name: "家計簿まんが部", initial: "家", bio: "家計目線で物価と賃金を描くイラストユニット。", followers: 18000, permission: perm(45) },
   { id: "c5", name: "ドット絵師K", initial: "K", bio: "ドット絵で社会を切り取る。AI生成作品も一部あり。", followers: 9800, permission: perm(120) },
   {
     id: "c6",
@@ -259,7 +260,7 @@ export const creators: Creator[] = [
 export const users: User[] = [
   { id: "u-member", name: "一般ユーザー", role: "member", demoNote: "閲覧・いいね・コメント・投票・フォローができる。投稿は不可" },
   { id: "u-c1", name: "風刺マン", role: "creator", creatorId: "c1", demoNote: "作成権限が有効。今月の投稿は少なく無料" },
-  { id: "u-c4", name: "家計簿まんが部", role: "creator", creatorId: "c4", demoNote: "今月の漫画投稿が28件。あと1件は無料、30件目からは支払いが必要でエラーになる" },
+  { id: "u-c4", name: "家計簿まんが部", role: "creator", creatorId: "c4", demoNote: "今月のイラスト投稿が28件。あと1件は無料、30件目からは支払いが必要でエラーになる" },
   { id: "u-c3", name: "エコ風刺家", role: "creator", creatorId: "c3", demoNote: "今月のイラストが上限超過・未払い。イラストは投稿エラー（コラムなどは投稿可）" },
   { id: "u-c2", name: "社会風刺士", role: "creator", creatorId: "c2", demoNote: "作成権限の確認期限が近い" },
   { id: "u-c5", name: "ドット絵師K", role: "creator", creatorId: "c5", demoNote: "確認期限切れ（フラグあり）。再確認するまで投稿不可" },
@@ -344,7 +345,8 @@ export const works: Work[] = workSeeds.map(
       sources,
       aiGenerated: flags?.ai ?? false,
       editorsPick: flags?.pick ?? false,
-      status: "published" as const,
+      // 2026-12：作品の種類をイラストと動画だけにしたため、それ以外のサンプルは削除済みにしている
+      status: POSTABLE_WORK_TYPES.includes(type) ? ("published" as const) : ("deleted" as const),
     };
   },
 );
@@ -443,7 +445,7 @@ function thisMonthSlot(i: number, total: number): string {
  * 追加分は作品DBには出ない（非公開・取り下げ済みの投稿という想定。投稿数には数える）。
  */
 const extraThisMonth: { creatorId: string; type: WorkType; count: number }[] = [
-  { creatorId: "c4", type: "four-panel", count: 27 },
+  { creatorId: "c4", type: "illustration", count: 27 },
   { creatorId: "c3", type: "illustration", count: 31 },
 ];
 
@@ -465,3 +467,8 @@ export const comments: Comment[] = [
   { id: "cm2", workId: "w1", userId: "u-c4", authorName: "家計簿まんが部", body: "家計目線だと、この「その先」が一番怖いです。", createdAt: daysAgo(1) },
   { id: "cm3", workId: "w2", userId: "u-c1", authorName: "風刺マン", body: "レシートの長さで物価高を表すの、うまい。", createdAt: daysAgo(2) },
 ];
+
+// 作品のコメント数は、上のコメントの実際の件数に合わせる（2026-12：数字だけのサンプル値をやめた）。
+// 特集のコメント数も、その作品のコメント数と同じにする
+for (const w of works) w.comments = comments.filter((c) => c.workId === w.id).length;
+feature.commentCount = works.find((w) => w.id === feature.workId)?.comments ?? 0;
