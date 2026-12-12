@@ -29,7 +29,9 @@ npm run typecheck
 | `/creators`, `/creators/[id]` | クリエイター一覧と詳細 |
 | `/debate` | 今日の議論テーマ（投票） |
 | `/search` | 横断検索 |
-| `/login` | デモログイン（テスト用アカウントを選ぶ） |
+| `/login` | ログイン（メールアドレス＋パスワード）。開発中はデモアカウントも選べる |
+| `/signup` | 新規登録 |
+| `/forgot-password`・`/account/password` | パスワードの再設定・変更 |
 | `/submit` | 作品投稿（クリエイターで作成権限が有効な場合のみ。課金の警告あり） |
 | `/account` | マイページ（作成権限の状態と再確認、今月の投稿数と課金状況） |
 | `/admin` | 運営管理（概要・最近の操作） |
@@ -66,7 +68,7 @@ src/
 | `mock`（既定） | [mock-repository.ts](src/lib/repository/mock-repository.ts) | インメモリのサンプルデータ。再起動で変更は消える |
 | `postgres` | [postgres-repository.ts](src/lib/repository/postgres-repository.ts) | Supabase の DB（`DATABASE_URL` に接続） |
 
-DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migrations/)、基本データは [supabase/seed.sql](supabase/seed.sql)、接続設定の雛形は [.env.example](.env.example)、デモ用データのシードは `npm run db:seed-demo`。手順は [docs/database.md](docs/database.md) の0章を参照。ログインはまだデモ用の仕組みのまま。
+DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migrations/)、基本データは [supabase/seed.sql](supabase/seed.sql)、接続設定の雛形は [.env.example](.env.example)、デモ用データのシードは `npm run db:seed-demo`。手順は [docs/database.md](docs/database.md) の0章を参照。ログインは Supabase Auth（[docs/auth.md](docs/auth.md)）。
 
 ## ドキュメント
 
@@ -76,6 +78,7 @@ DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migr
 - [docs/ranking.md](docs/ranking.md)：ランキング（各タブの対象と並び順、殿堂入りの現状と基準案）
 - [docs/debate.md](docs/debate.md)：議論テーマと、過半数の結果を社会問題に表示する「市民の関心」
 - [docs/access-and-billing.md](docs/access-and-billing.md)：ログインの有無で分ける機能、課金ルール、作成権限の定期確認
+- [docs/auth.md](docs/auth.md)：ログイン（Supabase Auth）、デモログイン、Supabase 側の設定、運営・クリエイターにする方法
 - [docs/moderation.md](docs/moderation.md)：投稿の審査（承認待ち）と運営管理画面でできること
 - [docs/batch-jobs.md](docs/batch-jobs.md)：バッチ処理（定期バッチ・ジョブキューにする処理と、操作と同時に行う処理の区別）
 

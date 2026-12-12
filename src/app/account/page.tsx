@@ -16,7 +16,12 @@ export const metadata: Metadata = { title: "マイページ" };
 
 const roleLabels: Record<Role, string> = { member: "一般ユーザー", creator: "クリエイター", admin: "運営" };
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ welcome?: string; password?: string }>;
+}) {
+  const sp = await searchParams;
   const { user, creator } = await getCurrentAccount();
   if (!user) redirect("/login?next=/account");
 
@@ -45,6 +50,8 @@ export default async function AccountPage() {
       </PageHeader>
       <div className="container detail-grid">
         <div>
+          {sp.welcome === "1" && <p className="notice notice-success">登録が完了しました。ようこそ、{user.name}さん。</p>}
+          {sp.password === "updated" && <p className="notice notice-success">パスワードを変更しました。</p>}
           {creator && counts ? (
             <>
               <PermissionPanel permission={creator.permission} />
@@ -118,6 +125,12 @@ export default async function AccountPage() {
         </div>
         <aside>
           <section className="card detail-card">
+            <h2>アカウント</h2>
+            <p className="small" style={{ marginBottom: 16 }}>
+              <Link href="/account/password" className="link-more">
+                パスワードを変更する →
+              </Link>
+            </p>
             <h2>アカウントでできること</h2>
             <AccessTable />
           </section>

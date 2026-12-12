@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getCurrentAccount, getCurrentUser, safeNext, SESSION_COOKIE } from "@/lib/auth";
+import { signOut } from "@/app/auth-actions";
+import { demoLoginEnabled, getCurrentAccount, getCurrentUser, safeNext, SESSION_COOKIE } from "@/lib/auth";
 import { blockingRule, monthKey, paymentRequiredMessage } from "@/lib/billing";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
 import { workTypeLabels } from "@/lib/format";
@@ -24,6 +25,8 @@ const fail = (code: "invalid" | "error", message: string): Fail => ({ ok: false,
 // ---- ログイン（デモ） ----
 
 export async function loginAs(formData: FormData) {
+  // デモログインは開発中だけ（lib/auth.ts の demoLoginEnabled）
+  if (!demoLoginEnabled()) redirect("/login");
   const userId = String(formData.get("userId") ?? "");
   const user = await getRepository().getUser(userId);
   if (!user) redirect("/login?error=1");
@@ -36,9 +39,9 @@ export async function loginAs(formData: FormData) {
   redirect(safeNext(formData.get("next")));
 }
 
+/** ログアウト。Supabase Auth のログインとデモログインの両方を終える */
 export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
-  redirect("/");
+  await signOut();
 }
 
 // ---- いいね・コメント・投票・フォロー（ログインが必要） ----

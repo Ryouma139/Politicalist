@@ -54,7 +54,7 @@ npx supabase db push                           # マイグレーションを適�
 
 - 作品のいいね数とクリエイターのフォロワー数は、件数だけを入れている（いいね・フォローの行はない）。議論テーマの票は、ユーザーと結び付かない票として入れている。件数のずれを直すバッチ（[batch-jobs.md](batch-jobs.md) の B3）を動かすと、いいね数とフォロワー数は 0 に戻る。
 - 注目度の日次データと議論テーマの日付は、シードを実行した日を基準に作る。日がたつと、トレンドのグラフが右端から 0 になり、投票中のテーマもなくなる。入れ直すには DB を作り直す。
-- ログインは、まだデモ用の仕組み（Cookie にユーザーIDを入れるだけ）のまま。ログイン画面には、シードで作ったデモ用のユーザーが出る。
+- ログイン画面のデモアカウントの一覧には、シードで作ったデモ用のユーザーが出る（開発中だけ。[auth.md](auth.md)）。
 
 #### DB 版とモック版の違い
 
@@ -519,7 +519,7 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 3. ~~`mock-data.ts` から初期データを入れるシードスクリプトを作る~~ → [scripts/seed-demo.ts](../scripts/seed-demo.ts)（`npm run db:seed-demo`）。
 4. ~~`Repository` インターフェースを DB 版で実装する~~ → [postgres-repository.ts](../src/lib/repository/postgres-repository.ts)。DB への接続は postgres.js。
 5. ~~`getRepository()` を環境変数で切り替える~~ → `DATA_SOURCE=mock | postgres`。
-6. デモログインを本物の認証（Supabase Auth）に置き換える（`getCurrentUser()` の中身）。**次の作業**。
+6. ~~デモログインを本物の認証に置き換える~~ → Supabase Auth のメールアドレス＋パスワード（[auth.md](auth.md)）。デモログインは開発中だけ残す。
 7. 日次集計のバッチ（`issue_daily_metrics`）と、議論テーマの作成画面を作る。バッチ全体の分け方は [batch-jobs.md](batch-jobs.md)。
 
 ## 8. 決めていただきたいこと

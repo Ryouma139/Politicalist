@@ -107,6 +107,9 @@ export async function Header() {
               <Link href="/login" className="btn btn-outline">
                 ログイン
               </Link>
+              <Link href="/signup" className="btn btn-ghost">
+                新規登録
+              </Link>
               <Link href="/submit" className="btn btn-primary">
                 作品を投稿
               </Link>

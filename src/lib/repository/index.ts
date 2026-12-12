@@ -41,5 +41,37 @@ function createRepository(): Repository {
     idle_timeout: 20,
     connect_timeout: 10,
   });
-  return new PostgresRepository(sql);
+  return withConnectRetry(new PostgresRepository(sql));
+}
+
+/**
+ * DB への接続の段階で失敗したとき（DNS の応答が遅い、回線が一瞬切れた など）に、1回だけやり直す。
+ * 接続の段階ではまだクエリを送っていないので、書き込みの操作でも二重に処理されることはない。
+ * クエリの途中で切れた場合（ECONNRESET など）は、書き込みが済んでいるかもしれないのでやり直さない。
+ */
+const CONNECT_ERRORS = new Set(["CONNECT_TIMEOUT", "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ETIMEDOUT"]);
+const RETRY_DELAY_MS = 500;
+
+function isConnectError(e: unknown): boolean {
+  const code = (e as { code?: string; errno?: string })?.code ?? (e as { errno?: string })?.errno;
+  return typeof code === "string" && CONNECT_ERRORS.has(code);
+}
+
+function withConnectRetry(repo: Repository): Repository {
+  return new Proxy(repo, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        try {
+          return await value.apply(target, args);
+        } catch (e) {
+          if (!isConnectError(e)) throw e;
+          console.warn(`[db] 接続に失敗したため、やり直します（${String(prop)}: ${(e as Error).message}）`);
+          await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+          return value.apply(target, args);
+        }
+      };
+    },
+  });
 }
