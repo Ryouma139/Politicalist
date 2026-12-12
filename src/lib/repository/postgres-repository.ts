@@ -6,6 +6,7 @@ import type { PendingQuery, Row, Sql, TransactionSql } from "postgres";
 import { attentionSeries, classifyTrend, weekOverWeek } from "@/lib/attention";
 import { blockingRule, monthKey } from "@/lib/billing";
 import { citizenInterests } from "@/lib/citizen-interest";
+import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
 import {
   COMMENT_STATUSES,
@@ -250,6 +251,7 @@ export class PostgresRepository implements Repository {
     ]);
 
     const interests = citizenInterests(polls);
+    const votes = votesByIssue(polls);
     return rows.map((r) => {
       const own = sources.filter((s) => s.issue_id === r.id);
       const sourceList: Source[] = own.map((s) => ({
@@ -286,8 +288,8 @@ export class PostgresRepository implements Repository {
         metrics: m,
         attentionSeries: series,
         trend: classifyTrend(wow),
-        // 「議論 ○件」の定義は未決（docs/database.md 8章）。暫定で、関連作品のコメント数の合計
-        discussionCount: stats?.discussion_count ?? 0,
+        // 関連作品のコメント数＋結び付いた選択肢への投票数（lib/discussion.ts）
+        discussionCount: discussionCount(stats?.discussion_count ?? 0, votes.get(r.id) ?? 0),
         createdAt: iso(r.created_at),
         updatedAt: iso(r.updated_at),
         background: c.background ?? [],

@@ -306,7 +306,10 @@ export default async function IssueDetailPage({ params }: Props) {
               <dt>出典</dt>
               <dd>{issue.sources.length} 件</dd>
               <dt>議論</dt>
-              <dd>{issue.discussionCount.toLocaleString("ja-JP")} 件</dd>
+              <dd title="関連作品へのコメント数と、議論テーマでこの問題に結び付いた選択肢への投票数の合計">
+                {issue.discussionCount.toLocaleString("ja-JP")} 件
+                <span className="muted small">（コメント＋投票）</span>
+              </dd>
               <dt>登録日</dt>
               <dd>{formatDate(issue.createdAt)}</dd>
               <dt>最終更新</dt>

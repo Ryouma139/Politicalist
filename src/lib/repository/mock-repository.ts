@@ -30,6 +30,7 @@ import {
 } from "@/lib/moderation";
 import { weekOverWeek } from "@/lib/attention";
 import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
+import { discussionCount, votesByIssue } from "@/lib/discussion";
 import * as data from "./mock-data";
 import type { Repository } from "./types";
 
@@ -104,10 +105,13 @@ export class MockRepository implements Repository {
     return {
       ...issue,
       workCount: this.published().filter((w) => w.issueId === issue.id).length,
-      // DB 版と同じく、関連する公開中の作品のコメント数の合計（「議論 ○件」の定義は未決）
-      discussionCount: this.published()
-        .filter((w) => w.issueId === issue.id)
-        .reduce((sum, w) => sum + w.comments, 0),
+      // 関連作品のコメント数＋結び付いた選択肢への投票数（lib/discussion.ts）
+      discussionCount: discussionCount(
+        this.published()
+          .filter((w) => w.issueId === issue.id)
+          .reduce((sum, w) => sum + w.comments, 0),
+        votesByIssue(this.polls).get(issue.id) ?? 0,
+      ),
       attention30d: Math.round(issue.attentionSeries.reduce((a, b) => a + b, 0)),
       weekChange: weekOverWeek(issue.attentionSeries).change,
       citizenInterests: citizenInterests(this.polls)
