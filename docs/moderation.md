@@ -34,7 +34,7 @@
 
 - 状態ごとのタブ（件数つき）と、タイトル・説明での検索がある。承認待ちは古い順、それ以外は新しい順に並ぶ。
 - 状態に合わない操作は受け付けない。2人の運営が同じ作品を同時に操作した場合、後の操作は「状態が変わっていた」と表示して止まる。
-- 削除しても行は残る（物理削除しない）。「削除済み」のタブから元に戻せる。
+- 削除してから **30日間** は「削除済み」のタブに残り、元に戻せる。30日たつと DB から完全に消える（下の「完全削除」）。
 
 ### コメント（`/admin/comments`）
 
@@ -61,12 +61,32 @@
 | 項目 | 内容 |
 | --- | --- |
 | `target_type` / `target_id` | 対象（作品かコメント）と、その ID |
+| `target_label` | 操作した時点の対象の名前（作品のタイトル、コメントの本文の先頭）。対象が完全に消えても読める |
 | `action` | `approve` `reject` `hide` `restore` `delete` `pick` `unpick` |
 | `from_status` / `to_status` | 操作の前後の状態 |
 | `reason` | 理由（入力したとき） |
 | `actor_user_id` | 操作した運営スタッフ |
 
 差し戻し・非公開の理由は、作品の `moderation_note` にも入れて、クリエイター本人に表示します。公開に戻すと消します。
+
+## 3.1 完全削除（削除から30日後）
+
+削除済みの作品・コメントは、**削除した日から30日たつと DB から完全に消えます**。
+
+| 項目 | 内容 |
+| --- | --- |
+| 削除した日時 | `works.deleted_at`・`comments.deleted_at`。状態を「削除済み」にしたときに DB のトリガーで入れ、元に戻したら消す |
+| 実行 | DB の関数 `purge_deleted_content()` を、pg_cron で毎日 3:15（日本時間）に実行する（ジョブ名 `purge-deleted-content`） |
+| 一緒に消えるもの | 作品のいいね・コメント・出典との結び付き・ニュースとの結び付き。どこからも使われなくなった出典 |
+| 消えないもの | 投稿の記録（`submissions`。課金判定の月間投稿数が減らないように、作品との結び付きだけを外す）、運営の操作の記録、いいねの累計 |
+| 特集 | 特集に使っていた作品が消えると、特集から作品が外れる（特集そのものは残る） |
+| 日数を変える | アプリの `PURGE_AFTER_DAYS`（[src/lib/moderation.ts](../src/lib/moderation.ts)、画面の「あと○日」の表示）と、pg_cron の呼び出し（`purge_deleted_content(interval '60 days')` のように日数を渡す）を両方変える |
+
+- 運営画面の「削除済み」には、削除した日と「あと○日で完全に削除」を表示する。
+- 手で今すぐ実行する場合は、SQL Editor で `select * from purge_deleted_content();`（消えた件数が返る）。
+- 予約の確認は `select * from cron.job;`、実行の履歴は `select * from cron.job_run_details order by start_time desc;`。
+- モック版（`DATA_SOURCE=mock`）では、運営画面を開いたときに同じ処理をする。
+- 画像・動画の保存先が決まったら、ファイルも一緒に消す（[batch-jobs.md](batch-jobs.md) の B5）。
 
 ## 4. DB の変更
 
@@ -75,6 +95,8 @@
 - 作品の状態 `work_status` に `pending`（承認待ち）と `rejected`（差し戻し）
 - `works.moderation_note`（差し戻し・非公開の理由）
 - `moderation_actions`（操作の記録）と、管理画面の一覧用のインデックス
+
+[supabase/migrations/20261215000000_purge_deleted.sql](../supabase/migrations/20261215000000_purge_deleted.sql) で、削除した日時、完全削除の関数と毎日の予約、操作の記録の `target_label` を追加し、投稿の記録の外部キーを「作品が消えたら結び付きだけ外す」に変えています。
 
 `works.status` の既定値は `published` のままです。追加した値は同じトランザクションの中では使えないため、アプリが投稿時に `pending` を明示して保存しています。
 

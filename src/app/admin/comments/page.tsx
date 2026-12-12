@@ -5,7 +5,14 @@ import { AdminNav, AdminNotice, requireAdmin, StatusTabs } from "@/components/ad
 import { PageHeader } from "@/components/Breadcrumb";
 import { Pagination } from "@/components/Pagination";
 import { formatDate } from "@/lib/format";
-import { COMMENT_STATUSES, COMMENT_TRANSITIONS, commentActionsFor, commentStatusLabels } from "@/lib/moderation";
+import {
+  COMMENT_STATUSES,
+  COMMENT_TRANSITIONS,
+  commentActionsFor,
+  commentStatusLabels,
+  daysUntilPurge,
+  PURGE_AFTER_DAYS,
+} from "@/lib/moderation";
 import { getRepository } from "@/lib/repository";
 import type { CommentStatus } from "@/lib/types";
 
@@ -40,7 +47,7 @@ export default async function AdminCommentsPage({ searchParams }: Props) {
       <PageHeader
         crumbs={[{ label: "ホーム", href: "/" }, { label: "運営管理", href: "/admin" }, { label: "コメント" }]}
         title="コメントの管理"
-        lead="非表示・削除したコメントは作品ページに出なくなり、作品のコメント数からも除かれます。"
+        lead={`非表示・削除したコメントは作品ページに出なくなり、作品のコメント数からも除かれます。削除したコメントは${PURGE_AFTER_DAYS}日後に完全に消えます。`}
       />
       <AdminNav current="comments" badges={{ works: workCounts.pending }} />
       <div className="container" style={{ marginTop: 24 }}>
@@ -91,7 +98,14 @@ export default async function AdminCommentsPage({ searchParams }: Props) {
                     <td className="small">
                       <Link href={`/works/${c.workId}#comments`}>{c.workTitle}</Link>
                     </td>
-                    <td className="small">{formatDate(c.createdAt)}</td>
+                    <td className="small">
+                      {formatDate(c.createdAt)}
+                      {c.deletedAt && (
+                        <div className="mod-note">
+                          {formatDate(c.deletedAt)} に削除。あと {daysUntilPurge(c.deletedAt)} 日で完全に削除
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <div className="op-buttons">
                         {commentActionsFor(c.status).map((a) => (

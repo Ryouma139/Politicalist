@@ -47,7 +47,7 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "ok-reject": { text: "差し戻しました。理由はクリエイターのマイページに表示されます。" },
   "ok-hide": { text: "非公開にしました。" },
   "ok-restore": { text: "元に戻しました。" },
-  "ok-delete": { text: "削除しました。「削除済み」から元に戻せます。" },
+  "ok-delete": { text: "削除しました。30日後に完全に消えます。それまでは「削除済み」から元に戻せます。" },
   "ok-pick": { text: "編集部ピックアップに追加しました。" },
   "ok-unpick": { text: "編集部ピックアップから外しました。" },
   "err-reason": { text: "この操作には理由の入力が必要です。", error: true },

@@ -45,6 +45,18 @@ export const COMMENT_TRANSITIONS: Record<CommentModeration, Transition<CommentSt
 
 export const REASON_MAX = 500;
 
+/**
+ * 削除済みの作品・コメントを完全に消すまでの日数。DB 側の purge_deleted_content() の既定値（30日）と同じにする。
+ * それまでは「削除済み」から元に戻せる
+ */
+export const PURGE_AFTER_DAYS = 30;
+
+/** 完全に削除されるまでの残り日数（0 なら次の自動削除で消える） */
+export function daysUntilPurge(deletedAt: string, now = new Date()): number {
+  const purgeAt = new Date(deletedAt).getTime() + PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+  return Math.max(0, Math.ceil((purgeAt - now.getTime()) / (24 * 60 * 60 * 1000)));
+}
+
 /** その状態の作品にできる操作（画面のボタンの出し分けに使う） */
 export function workActionsFor(status: WorkStatus): WorkModeration[] {
   return (Object.keys(WORK_TRANSITIONS) as WorkModeration[]).filter((a) => WORK_TRANSITIONS[a].from.includes(status));

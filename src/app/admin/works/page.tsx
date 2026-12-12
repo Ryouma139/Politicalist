@@ -5,7 +5,15 @@ import { AdminNav, AdminNotice, requireAdmin, StatusTabs } from "@/components/ad
 import { PageHeader } from "@/components/Breadcrumb";
 import { Pagination } from "@/components/Pagination";
 import { formatCount, formatDate, workTypeLabels } from "@/lib/format";
-import { REASON_MAX, WORK_STATUSES, WORK_TRANSITIONS, workActionsFor, workStatusLabels } from "@/lib/moderation";
+import {
+  daysUntilPurge,
+  PURGE_AFTER_DAYS,
+  REASON_MAX,
+  WORK_STATUSES,
+  WORK_TRANSITIONS,
+  workActionsFor,
+  workStatusLabels,
+} from "@/lib/moderation";
 import { getRepository } from "@/lib/repository";
 import type { WorkModeration, WorkStatus, WorkWithRelations } from "@/lib/types";
 
@@ -132,6 +140,11 @@ export default async function AdminWorksPage({ searchParams }: Props) {
                     <td>
                       <span className={`st-pill st-${w.status}`}>{workStatusLabels[w.status]}</span>
                       {w.moderationNote && <div className="mod-note">理由：{w.moderationNote}</div>}
+                      {w.deletedAt && (
+                        <div className="mod-note">
+                          {formatDate(w.deletedAt)} に削除。あと {daysUntilPurge(w.deletedAt)} 日で完全に削除
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div className="mod-actions">
@@ -158,7 +171,8 @@ export default async function AdminWorksPage({ searchParams }: Props) {
         </section>
         <Pagination page={result.page} totalPages={result.totalPages} hrefFor={(p) => hrefFor({ status, q, page: p })} />
         <p className="muted small" style={{ marginTop: 12 }}>
-          削除しても行は残り、「削除済み」から元に戻せます。削除・非公開にしても、課金判定の投稿数は減りません。
+          削除した作品は、{PURGE_AFTER_DAYS}日後に DB から完全に消えます（いいね・コメントも一緒に消えます）。それまでは「削除済み」から元に戻せます。
+          削除・非公開にしても、課金判定の投稿数は減りません。
         </p>
       </div>
     </>

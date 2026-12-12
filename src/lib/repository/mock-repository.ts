@@ -26,6 +26,7 @@ import {
   COMMENT_TRANSITIONS,
   InvalidTransitionError,
   WORK_STATUSES,
+  PURGE_AFTER_DAYS,
   WORK_TRANSITIONS,
 } from "@/lib/moderation";
 import { weekOverWeek } from "@/lib/attention";
@@ -37,7 +38,7 @@ import type { Repository } from "./types";
 const DAY = 24 * 60 * 60 * 1000;
 const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
 
-type StoredComment = Comment & { status: CommentStatus };
+type StoredComment = Comment & { status: CommentStatus; deletedAt?: string };
 
 function paginate<T>(list: T[], page = 1, perPage = 20) {
   const totalPages = Math.max(1, Math.ceil(list.length / perPage));
@@ -57,6 +58,27 @@ export class MockRepository implements Repository {
   private follows = new Set<string>(); // `${userId}:${creatorId}`
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
+
+  constructor() {
+    // サンプルの削除済みの作品は、起動した時点で削除したものとして扱う
+    const now = new Date().toISOString();
+    for (const w of data.works) if (w.status === "deleted" && !w.deletedAt) w.deletedAt = now;
+  }
+
+  /** DB 版の purge_deleted_content() と同じく、削除から30日たったものを消す（運営画面を開いたときに行う） */
+  private purgeExpired() {
+    const limit = Date.now() - PURGE_AFTER_DAYS * DAY;
+    const expired = (d?: string) => !!d && new Date(d).getTime() < limit;
+    for (let i = data.works.length - 1; i >= 0; i--) {
+      const w = data.works[i];
+      if (w.status === "deleted" && expired(w.deletedAt)) {
+        this.comments = this.comments.filter((c) => c.workId !== w.id);
+        for (const s of this.submissions) if (s.workId === w.id) s.workId = null;
+        data.works.splice(i, 1);
+      }
+    }
+    this.comments = this.comments.filter((c) => !(c.status === "deleted" && expired(c.deletedAt)));
+  }
   private submissions = [...data.submissions];
   /** 支払い済み `${creatorId}:${month}:${ruleId}`。決済が未実装のため常に空 */
   private payments = new Set<string>();
@@ -418,6 +440,7 @@ export class MockRepository implements Repository {
   // ---- 運営による作品・コメントの管理 ----
 
   async listWorksForAdmin(q: AdminWorkQuery) {
+    this.purgeExpired();
     const status = q.status ?? "pending";
     const needle = q.q?.toLowerCase();
     const list = data.works
@@ -431,6 +454,7 @@ export class MockRepository implements Repository {
   }
 
   async countWorksByStatus() {
+    this.purgeExpired();
     const counts = Object.fromEntries(WORK_STATUSES.map((s) => [s, 0])) as Record<WorkStatus, number>;
     for (const w of data.works) counts[w.status] += 1;
     return counts;
@@ -444,6 +468,7 @@ export class MockRepository implements Repository {
     w.status = t.to;
     if (action === "approve" && from === "pending") w.publishedAt = new Date().toISOString();
     w.moderationNote = t.to === "published" ? undefined : reason || w.moderationNote;
+    w.deletedAt = t.to === "deleted" ? new Date().toISOString() : undefined;
     this.log({ targetType: "work", targetId: w.id, targetLabel: w.title, action, fromStatus: from, toStatus: t.to, reason: reason ?? null, actorUserId });
     return w;
   }
@@ -485,6 +510,7 @@ export class MockRepository implements Repository {
     if (!t.from.includes(c.status)) throw new InvalidTransitionError(c.status, action);
     const from = c.status;
     c.status = t.to;
+    c.deletedAt = t.to === "deleted" ? new Date().toISOString() : undefined;
     // 作品のコメント数は表示中のものだけを数える（DB 版はトリガーで同じことをする）
     const w = data.works.find((x) => x.id === c.workId);
     if (w && from === "visible") w.comments = Math.max(0, w.comments - 1);

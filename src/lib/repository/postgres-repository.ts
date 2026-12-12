@@ -105,6 +105,7 @@ interface WorkRow {
   editors_pick: boolean;
   status: WorkStatus;
   moderation_note: string | null;
+  deleted_at: Date | null;
 }
 
 interface SourceRow {
@@ -134,6 +135,7 @@ const toWork = (r: WorkRow, sources: SourceRow[]): Work => ({
   editorsPick: r.editors_pick,
   status: r.status,
   ...(r.moderation_note ? { moderationNote: r.moderation_note } : {}),
+  ...(r.deleted_at ? { deletedAt: iso(r.deleted_at) } : {}),
 });
 
 interface AdminCommentRow {
@@ -145,6 +147,7 @@ interface AdminCommentRow {
   status: CommentStatus;
   created_at: Date;
   work_title: string;
+  deleted_at: Date | null;
 }
 
 const toAdminComment = (r: AdminCommentRow): AdminComment => ({
@@ -156,6 +159,7 @@ const toAdminComment = (r: AdminCommentRow): AdminComment => ({
   createdAt: iso(r.created_at),
   status: r.status,
   workTitle: r.work_title,
+  ...(r.deleted_at ? { deletedAt: iso(r.deleted_at) } : {}),
 });
 
 interface CreatorRow {
@@ -967,8 +971,8 @@ export class PostgresRepository implements Repository {
         returning *
       `;
       await tx`
-        insert into moderation_actions (target_type, target_id, action, from_status, to_status, reason, actor_user_id)
-        values ('work', ${workId}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
+        insert into moderation_actions (target_type, target_id, target_label, action, from_status, to_status, reason, actor_user_id)
+        values ('work', ${workId}, ${cur.title}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
       `;
       const [work] = await this.withSourcesIn(tx, [w]);
       return work;
@@ -988,13 +992,13 @@ export class PostgresRepository implements Repository {
   async setEditorsPick(workId: string, pick: boolean, actorUserId: string): Promise<Work> {
     if (!isUuid(workId)) throw new NotFoundError("work");
     return this.sql.begin(async (tx) => {
-      const [cur] = await tx<{ editors_pick: boolean }[]>`select editors_pick from works where id = ${workId} for update`;
+      const [cur] = await tx<{ editors_pick: boolean; title: string }[]>`select editors_pick, title from works where id = ${workId} for update`;
       if (!cur) throw new NotFoundError("work");
       const [w] = await tx<WorkRow[]>`update works set editors_pick = ${pick} where id = ${workId} returning *`;
       if (cur.editors_pick !== pick) {
         await tx`
-          insert into moderation_actions (target_type, target_id, action, actor_user_id)
-          values ('work', ${workId}, ${pick ? "pick" : "unpick"}, ${actorUserId})
+          insert into moderation_actions (target_type, target_id, target_label, action, actor_user_id)
+          values ('work', ${workId}, ${cur.title}, ${pick ? "pick" : "unpick"}, ${actorUserId})
         `;
       }
       const [work] = await this.withSourcesIn(tx, [w]);
@@ -1018,7 +1022,7 @@ export class PostgresRepository implements Repository {
     const totalPages = Math.max(1, Math.ceil(total / perPage));
     const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
     const rows = await sql<AdminCommentRow[]>`
-      select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, w.title as work_title
+      select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, c.deleted_at, w.title as work_title
       from comments c
       join works w on w.id = c.work_id
       left join users u on u.id = c.user_id
@@ -1040,17 +1044,17 @@ export class PostgresRepository implements Repository {
     if (!isUuid(commentId)) throw new NotFoundError("comment");
     const t = COMMENT_TRANSITIONS[action];
     return this.sql.begin(async (tx) => {
-      const [cur] = await tx<{ status: CommentStatus }[]>`select status from comments where id = ${commentId} for update`;
+      const [cur] = await tx<{ status: CommentStatus; body: string }[]>`select status, body from comments where id = ${commentId} for update`;
       if (!cur) throw new NotFoundError("comment");
       if (!t.from.includes(cur.status)) throw new InvalidTransitionError(cur.status, action);
       // 作品のコメント数はトリガー（comments_after_change）が更新する
       await tx`update comments set status = ${t.to}::comment_status where id = ${commentId}`;
       await tx`
-        insert into moderation_actions (target_type, target_id, action, from_status, to_status, reason, actor_user_id)
-        values ('comment', ${commentId}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
+        insert into moderation_actions (target_type, target_id, target_label, action, from_status, to_status, reason, actor_user_id)
+        values ('comment', ${commentId}, ${cur.body.slice(0, 40)}, ${action}, ${cur.status}, ${t.to}, ${reason?.trim() || null}, ${actorUserId})
       `;
       const [r] = await tx<AdminCommentRow[]>`
-        select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, w.title as work_title
+        select c.id, c.work_id, c.user_id, u.display_name, c.body, c.status, c.created_at, c.deleted_at, w.title as work_title
         from comments c join works w on w.id = c.work_id left join users u on u.id = c.user_id
         where c.id = ${commentId}
       `;
@@ -1074,7 +1078,7 @@ export class PostgresRepository implements Repository {
       created_at: Date;
     }[]>`
       select m.id, m.target_type, m.target_id,
-             coalesce(w.title, left(c.body, 40)) as target_label,
+             coalesce(m.target_label, w.title, left(c.body, 40)) as target_label,
              m.action, m.from_status, m.to_status, m.reason, u.display_name as actor_name, m.created_at
       from moderation_actions m
       left join works w on m.target_type = 'work' and w.id = m.target_id

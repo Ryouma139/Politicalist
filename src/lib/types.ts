@@ -117,6 +117,8 @@ export interface Work {
   status: WorkStatus;
   /** 差し戻し・非公開の理由（クリエイター本人と運営にだけ表示する） */
   moderationNote?: string;
+  /** 削除済みにした日時。ここから30日で完全に消える（lib/moderation.ts の PURGE_AFTER_DAYS） */
+  deletedAt?: string;
 }
 
 /**
@@ -177,6 +179,8 @@ export type CommentModeration = "hide" | "restore" | "delete";
 export interface AdminComment extends Comment {
   status: CommentStatus;
   workTitle: string;
+  /** 削除済みにした日時 */
+  deletedAt?: string;
 }
 
 export interface ModerationAction {
