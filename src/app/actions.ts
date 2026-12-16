@@ -7,7 +7,7 @@ import { signOut } from "@/app/auth-actions";
 import { demoLoginEnabled, getCurrentAccount, getCurrentUser, safeNext, SESSION_COOKIE } from "@/lib/auth";
 import { blockingRule, monthKey, paymentRequiredMessage } from "@/lib/billing";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
-import { POSTABLE_WORK_TYPES } from "@/lib/format";
+import { SUBMITTABLE_WORK_TYPES } from "@/lib/format";
 import { fetchRss } from "@/lib/news-rss";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
@@ -126,7 +126,8 @@ export async function submitWork(_prev: FormState, formData: FormData): Promise<
     .filter(Boolean);
 
   if (!title || title.length > 60) return fail("invalid", "タイトルは1〜60文字で入力してください。");
-  if (!POSTABLE_WORK_TYPES.includes(type)) return fail("invalid", "作品の種類（イラスト・動画）を選んでください。");
+  if (type === "video" && !SUBMITTABLE_WORK_TYPES.includes(type)) return fail("invalid", "動画の投稿は準備中です。");
+  if (!SUBMITTABLE_WORK_TYPES.includes(type)) return fail("invalid", "作品の種類を選んでください。");
   if (!(await repo.listIssues()).some((i) => i.id === issueId)) return fail("invalid", "関連する社会問題を選んでください。");
   if (description.length > 1000) return fail("invalid", "説明は1000文字以内で入力してください。");
   if (sourceUrls.some((u) => !/^https?:\/\/\S+$/.test(u))) return fail("invalid", "出典URLは http:// または https:// で始めてください。");

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { submitWork, type FormState } from "@/app/actions";
-import { blockingRule, evaluateBilling, paymentRequiredMessage } from "@/lib/billing";
-import { POSTABLE_WORK_TYPES, workTypeLabels } from "@/lib/format";
+import { blockingRule, paymentRequiredMessage } from "@/lib/billing";
+import { SUBMITTABLE_WORK_TYPES, workTypeLabels } from "@/lib/format";
 import type { WorkType } from "@/lib/types";
 
 export function SubmitForm({
@@ -23,7 +23,6 @@ export function SubmitForm({
 
   // 選んだ種類が課金の上限に達していて未払いなら、投稿をエラーにする（サーバー側でも同じ判定）
   const blocked = blockingRule(counts, type, paidRuleIds);
-  const anyBlocked = evaluateBilling(counts, paidRuleIds).some((s) => s.blocked);
 
   return (
     <form action={action} className="card form-card">
@@ -34,7 +33,7 @@ export function SubmitForm({
       <div className="form-field">
         <label htmlFor="type">作品の種類</label>
         <select id="type" name="type" value={type} onChange={(e) => setType(e.target.value as WorkType)}>
-          {POSTABLE_WORK_TYPES.map((k) => (
+          {SUBMITTABLE_WORK_TYPES.map((k) => (
             <option key={k} value={k}>
               {workTypeLabels[k]}
             </option>
@@ -46,9 +45,7 @@ export function SubmitForm({
             <p>{paymentRequiredMessage(blocked)}</p>
           </div>
         )}
-        {!blocked && anyBlocked && (
-          <span className="form-hint">上限に達した種類以外（動画）は投稿できます。</span>
-        )}
+        {!SUBMITTABLE_WORK_TYPES.includes("video") && <span className="form-hint">動画の投稿は準備中です。</span>}
       </div>
       <div className="form-field">
         <label htmlFor="issue">関連する社会問題</label>

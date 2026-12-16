@@ -93,7 +93,7 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
           <section className="card detail-card">
             <h2>クリエイターになると</h2>
             <ul className="plain-list small">
-              <li>作品（イラスト・動画）を投稿できます。投稿した作品は、運営が確認してから公開されます。</li>
+              <li>作品（イラスト）を投稿できます（動画の投稿は準備中です）。投稿した作品は、運営が確認してから公開されます。</li>
               <li>
                 {BILLING_RULES.map((r) => `${r.label}は月${r.threshold - 1}件まで無料で、${r.threshold}件目からは料金（${feeLabel(r)}）がかかります。`).join("")}
               </li>

@@ -1,0 +1,34 @@
+// Cloudflare Workers の設定（OpenNext でビルドした Next.js を動かす）。手順は docs/cloudflare.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "politicalist",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // OpenNext が自分自身を呼ぶために使う（name と同じ値にする）
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "politicalist"
+    }
+  ],
+  "hyperdrive": [
+    {
+      // Supabase への接続プール。id は `npx wrangler hyperdrive create` で作ったものに置き換える
+      // 手元の確認（npm run preview）では、環境変数 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE の接続文字列を使う
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "vars": {
+    // DB の読み書き先。Workers では接続文字列（DATABASE_URL）ではなく Hyperdrive を使う
+    "DATA_SOURCE": "postgres"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

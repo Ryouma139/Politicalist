@@ -9,7 +9,11 @@
     "typecheck": "tsc --noEmit",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
     "db:demo-sql": "tsx scripts/export-demo-sql.ts",
-    "news:fetch": "tsx scripts/fetch-news.ts"
+    "news:fetch": "tsx scripts/fetch-news.ts",
+    "preview": "node scripts/cloudflare.mjs preview",
+    "deploy": "node scripts/cloudflare.mjs deploy",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "cf:build": "node scripts/cloudflare.mjs build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -23,10 +27,12 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@electric-sql/pglite-socket": "^0.3.3",
+    "@opennextjs/cloudflare": "^1.21.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.174.0"
   }
 }

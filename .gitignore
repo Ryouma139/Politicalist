@@ -9,3 +9,9 @@ next-env.d.ts
 /backups/
 
 */screenshots/
+
+# Cloudflare（OpenNext・wrangler）のビルド結果と、手元の確認用の秘密の値
+.open-next/
+.wrangler/
+.dev.vars*
+.env.local.cloudflare-build

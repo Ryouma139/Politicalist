@@ -35,7 +35,10 @@
 | データの読み書き | ページは `getRepository()` だけを通す。`DATA_SOURCE=mock`（インメモリ）／`postgres`（Supabase）で切り替え（[src/lib/repository/](../src/lib/repository/)） |
 | DB への接続 | サーバーから `DATABASE_URL`（Session pooler）で直接接続。ブラウザからは RLS により DB を読み書きできない |
 | 定期処理 | pg_cron（DB 内）と GitHub Actions（ニュースの取得） |
-| 未定・未実装 | 決済、画像の保存先、ホスティング先、通知（メール） |
+| ホスティング | **Cloudflare（Workers。OpenNext でデプロイ）に決定**。移行の作業は [6.2](#62-cloudflare-で公開するための作業) |
+| 動画 | **YouTube の URL に決定（当面）**。サイトには動画を保存せず、埋め込みで再生。**作業は公開後**（[6.2](#62-cloudflare-で公開するための作業)） |
+| 画像の保存先 | **R2 を推奨（未決定）**。**作業は公開後**（[6.2](#62-cloudflare-で公開するための作業)） |
+| 未定・未実装 | 決済、通知（メール） |
 
 ---
 
@@ -428,7 +431,7 @@
 
 各ドキュメントに書かれている「未実装」「決めていただきたいこと」と、今回キャプチャを撮って気づいた点を集めました。
 
-### 必ず対応すること
+### 6.1 必ず対応すること
 
 - [ ] **プライバシーポリシーの【 】を埋める**：運営者名・住所・連絡先・保存先の国・ホスティング事業者・制定日。専門家の確認（[privacy.md](privacy.md)）
 - [ ] **ニュースの取得元の利用規約を確認する**：NHK などの RSS は個人・非営利に限ることが多い。有料機能があるため、許諾を取るか取得元を変える（[news.md](news.md) 4章）
@@ -440,12 +443,63 @@
 - [ ] **運営アカウントを作る**：`users.role = 'admin'` にする（[auth.md](auth.md)）
 - [ ] **デモデータを入れたままにしない**：本番 DB にデモデータ（サンプルの票数・閲覧数など）が入っていれば消す
 
-### 未実装・未定（公開の範囲を決めること）
+### 6.2 Cloudflare で公開するための作業
+
+ホスティングは Cloudflare に決まりました。Next.js は OpenNext（`@opennextjs/cloudflare`）で Workers に載せます。手順は [cloudflare.md](cloudflare.md)。
+
+**必ず直すこと（公開前）**
+
+- [x] **DB の接続をリクエストごとにする**：Workers では Hyperdrive 経由で、リクエストごとに接続を作るようにした（[src/lib/repository/index.ts](../src/lib/repository/index.ts)）。Node.js（`npm run dev`）では今までどおり
+- [x] **ビルドとデプロイの設定**：`@opennextjs/cloudflare`・`wrangler`、[wrangler.jsonc](../wrangler.jsonc)、[open-next.config.ts](../open-next.config.ts)、`npm run cf:build` / `preview` / `deploy`
+- [x] **秘密の値を Worker に入れない**：OpenNext は `.env.local` を Worker に埋め込むため、ビルドの間だけ退避し、入っていないことを確かめてからデプロイする（[scripts/cloudflare.mjs](../scripts/cloudflare.mjs)、[cloudflare.md](cloudflare.md) 3章）
+- [ ] **Hyperdrive を作り、id を wrangler.jsonc に入れる**（今は仮の値。[cloudflare.md](cloudflare.md) 2章）
+- [ ] **最初のデプロイの後に、`*.workers.dev` で動作を確かめる**：手元の PC は Windows のスマート アプリ コントロールで Workers を動かせず、Workers の上での動作はまだ確かめていない（[cloudflare.md](cloudflare.md) 5・6章）
+- [ ] **`NEXT_PUBLIC_SITE_URL` に本番の URL を入れてからビルドする**、Supabase の Redirect URLs に本番の URL を登録する
+- [ ] **プライバシーポリシー**：【ホスティング事業者】に Cloudflare, Inc.、【所在国】に米国（データの保存先の地域も確認）
+- [x] **動画の投稿を止める**：投稿画面の種類はイラストだけにし、サーバー側でも動画を受け付けない（「動画の投稿は準備中です」）。再開するときは [src/lib/format.ts](../src/lib/format.ts) の `SUBMITTABLE_WORK_TYPES` に `"video"` を足す
+
+**画像・動画の保存先（公開後に対応）**
+
+画像（R2）と動画（YouTube の URL）の作業は公開後に回し、まず公開する（2026-12-17 決定）。公開の時点では、作品画像はプレースホルダーのまま。動画は投稿を止めておく（すでにある動画の作品は、作品DBに出るが動画は見られない）。
+
+| 対象 | 方式 | 状態 | 理由 |
+| --- | --- | --- | --- |
+| 動画 | **YouTube の URL**（サイトには動画を保存しない） | **決定（当面）** | 保存・配信の費用がかからない。再生は YouTube の埋め込みプレーヤー |
+| 画像・イラスト | **R2** | 推奨（未決定） | 外への転送料が無料。Workers から binding で直接使える。S3 と同じ API。ブラウザから直接アップロードできる（presigned URL） |
+
+- 動画を自前で持つ必要が出たら、短いクリップは R2（mp4 を `<video>` で再生）、長いものは Cloudflare Stream（変換・画質の自動切り替えあり。保存・再生した分数で課金）を検討する。
+
+**動画を YouTube の URL にするための作業（公開後）**
+
+- [ ] **DB**：作品に動画の列を足す（例：`works.youtube_video_id text`。URL ではなく動画 ID を保存し、表示のときに URL を組み立てる）。種類が `video` の作品では必須、それ以外では NULL という制約を付ける
+- [ ] **投稿画面**（[src/components/SubmitForm.tsx](../src/components/SubmitForm.tsx)）：種類が動画のときは、画像の代わりに「YouTube の URL」の入力欄を出す。`youtube.com/watch?v=`・`youtu.be/`・`youtube.com/shorts/` の形を受け付け、動画 ID を取り出す。サーバー側（[src/app/actions.ts](../src/app/actions.ts)）でも同じ確認をする
+- [ ] **存在の確認**：投稿のときに YouTube の oEmbed（`https://www.youtube.com/oembed?url=…`）で、動画があること、埋め込みが許可されていることを確かめる。タイトルとチャンネル名も取れる
+- [ ] **表示**：作品ページは `https://www.youtube-nocookie.com/embed/{id}` の iframe で再生する。一覧のサムネイルは `https://i.ytimg.com/vi/{id}/hqdefault.jpg` を使う（R2 に保存しなくてよい）
+- [ ] **持ち主の確認**（J4、[batch-jobs.md](batch-jobs.md)）：他人の動画を自分の作品として投稿されるのを防ぐ。oEmbed のチャンネル（`author_url`）と、クリエイターが登録したチャンネルを比べる案。クリエイターの登録項目に「YouTube チャンネル」を足す必要がある
+- [ ] **消された動画**：YouTube 側で削除・非公開にされると再生できなくなる。定期的に oEmbed で確かめ、見られない作品を運営に知らせるかどうかを決める
+- [ ] **プライバシーポリシー**：再生すると YouTube（Google）に閲覧の情報が送られ、Cookie が使われることを「4. Cookie」と「6. 取り扱いの委託（外部サービス）」に書き足す（[privacy.md](privacy.md)）
+- [ ] **投稿ガイドライン**：動画は YouTube に公開（または限定公開）し、埋め込みを許可しておくことを書く
+
+**R2 を使う場合の関連する作業（画像。公開後）**
+
+- `works.image_path` に R2 のキーを入れる
+- 画像は R2 のカスタムドメインから配信し、縮小は Cloudflare Images の変換を使う
+- 投稿をやめた画像はライフサイクルルールで消す
+- 完全に削除した作品のファイルは Workers の Cron Triggers で消す（pg_cron からは R2 を操作できないため。[batch-jobs.md](batch-jobs.md) の B5）
+- [batch-jobs.md](batch-jobs.md) と [database.md](database.md) 8章には「Supabase Storage」を前提にした記述が残っているので、画像の保存先が決まったら直す。
+
+**そのままでよいもの**
+
+- pg_cron の処理（完全削除・議論テーマの準備）は Supabase の中で動くので変えなくてよい。
+- ニュースの取得は GitHub Actions のままでよい。Workers の Cron Triggers に移すこともできる。
+
+### 6.3 未実装・未定（公開の範囲を決めること）
 
 | 項目 | 今の状態 | 影響 |
 | --- | --- | --- |
 | 決済・料金 | 未実装・金額未定 | イラストの30件目以降は誰も投稿できない |
-| 画像の保存先 | 未定 | 作品画像はプレースホルダー。投稿画面の画像アップロードは準備中 |
+| 画像の保存先 | R2 を推奨（[6.2](#62-cloudflare-で公開するための作業)）。未実装。**公開後に対応** | 作品画像はプレースホルダー。投稿画面の画像アップロードは準備中 |
+| 動画（YouTube の URL） | 決定。未実装。**公開後に対応**（DB の列・投稿画面の入力欄・埋め込みの表示がない） | 公開の時点では動画の投稿を止めている |
 | 退会 | 機能なし | 窓口で受け付ける（プライバシーポリシーに記載） |
 | 通知（メール） | なし | 作成権限の期限・自動処理の失敗は画面を開かないと分からない |
 | 注目度の元データ | 閲覧数だけ実データ。作品投稿・コメント・ニュース言及の日次集計（B1）は未実装 | 注目度・トレンドが実態と合わない |
@@ -454,7 +508,7 @@
 | 訂正・削除依頼のスパム対策 | 見えない入力欄だけ | 送信回数の制限がない |
 | 社会問題・タグ・特集の編集画面 | なし | SQL Editor で編集する |
 
-### 画面を見て気づいた点
+### 6.4 画面を見て気づいた点
 
 - **ホームの議論テーマの見出しと残り時間**：ホームでは「今日の議論テーマ」「残り23時間」と出ている。デモデータの議論テーマが1日ずつのため（DB の既定の見出しは「議論テーマ」、期間は3週間に変更済み）。本番のテーマで表示を確認する。
 - **ヘッダーのメニュー**：ログインしていないときは「クリエイター」のメニューがなく、ログインすると出る。意図どおりか確認する。
