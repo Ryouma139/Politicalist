@@ -13,12 +13,8 @@ import { MainNav } from "./MainNav";
 export function Logo() {
   return (
     <Link href="/" className="logo" aria-label="風刺の広場 ホーム">
-      <span className="logo-mark" aria-hidden>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-          <path d="M3 10v4h3l7 5V5L6 10H3z" />
-          <path d="M16.5 8.5a5 5 0 0 1 0 7" strokeLinecap="round" />
-        </svg>
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element -- 小さな固定の画像なので、画像の最適化（Cloudflare では別の設定が要る）を通さない */}
+      <img className="logo-mark" src="/logo.png" alt="" width={40} height={40} />
       <span>
         <span className="logo-title">風刺の広場</span>
         <span className="logo-sub">社会問題と風刺作品のデータベース</span>
