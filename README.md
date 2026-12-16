@@ -78,6 +78,7 @@ DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migr
 
 ## ドキュメント
 
+- [docs/release-overview.md](docs/release-overview.md)：公開前まとめ（DB・機能・画面キャプチャ・公開前の確認事項）
 - [docs/database.md](docs/database.md)：DB 設計案（推奨構成、テーブルと項目、移行手順）
 - [docs/works-db.md](docs/works-db.md)：作品DBの各項目・絞り込み・いいね・コメント
 - [docs/trends.md](docs/trends.md)：トレンド分析（注目度・前週比・傾向ラベルの計算方法と注意点）
