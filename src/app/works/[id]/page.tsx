@@ -6,6 +6,7 @@ import { SourceList } from "@/components/SourceList";
 import { CommentForm } from "@/components/CommentForm";
 import { LikeButton } from "@/components/LikeButton";
 import { LoginLink } from "@/components/LoginPrompt";
+import { ViewTracker } from "@/components/ViewTracker";
 import { WorkCard } from "@/components/WorkCard";
 import { getCurrentUser } from "@/lib/auth";
 import { categoryNames, formatCount, formatDate, workTypeBadges, workTypeLabels } from "@/lib/format";
@@ -54,6 +55,8 @@ export default async function WorkDetailPage({ params, searchParams }: Props) {
       />
       <div className="container detail-grid">
         <div>
+          {/* 公開中の作品だけ閲覧を数える（投稿者本人や運営が公開前に開いた分は数えない） */}
+          {isPublished && <ViewTracker kind="work" id={work.id} />}
           {posted === "1" && (
             <p className="notice notice-success">作品を投稿しました。運営が確認して承認すると、作品DBに公開されます。</p>
           )}
@@ -83,6 +86,10 @@ export default async function WorkDetailPage({ params, searchParams }: Props) {
             </div>
             <p className="prose">{work.description}</p>
             <dl className="stat-row">
+              <div>
+                <dt>閲覧</dt>
+                <dd>{formatCount(work.views)}</dd>
+              </div>
               <div>
                 <dt>いいね</dt>
                 <dd>{formatCount(work.likes)}</dd>

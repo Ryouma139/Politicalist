@@ -342,6 +342,7 @@ export const works: Work[] = workSeeds.map(
       publishedAt: `${publishedAt}T09:00:00+09:00`,
       likes,
       comments,
+      views: 0,
       sources,
       aiGenerated: flags?.ai ?? false,
       editorsPick: flags?.pick ?? false,

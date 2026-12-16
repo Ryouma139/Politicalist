@@ -78,6 +78,8 @@ export class MockRepository implements Repository {
   private follows = new Set<string>(); // `${userId}:${creatorId}`
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
+  /** 起動してから数えた社会問題の閲覧数（サンプルの日次データとは別に足す） */
+  private issueViews = new Map<string, number>();
   private news: StoredNews[] = data.news.map((n) => ({
     id: n.id,
     title: n.title,
@@ -166,6 +168,7 @@ export class MockRepository implements Repository {
     return {
       ...issue,
       workCount: this.published().filter((w) => w.issueId === issue.id).length,
+      totalViews: issue.metrics.views.reduce((a, b) => a + b, 0) + (this.issueViews.get(issue.id) ?? 0),
       // 関連作品のコメント数＋結び付いた選択肢への投票数（lib/discussion.ts）
       discussionCount: discussionCount(
         this.published()
@@ -492,10 +495,24 @@ export class MockRepository implements Repository {
       aiGenerated: input.aiGenerated,
       editorsPick: false,
       status: "pending",
+      views: 0,
     };
     data.works.push(work);
     this.submissions.push({ id: this.nextId("s"), creatorId, workId: work.id, type: work.type, submittedAt: now });
     return work;
+  }
+
+  async recordView(kind: "work" | "issue", id: string) {
+    if (kind === "work") {
+      const w = data.works.find((x) => x.id === id && x.status === "published");
+      if (!w) return false;
+      w.views += 1;
+      this.issueViews.set(w.issueId, (this.issueViews.get(w.issueId) ?? 0) + 1);
+      return true;
+    }
+    if (!data.issues.some((i) => i.id === id)) return false;
+    this.issueViews.set(id, (this.issueViews.get(id) ?? 0) + 1);
+    return true;
   }
 
   async listCreatorWorks(creatorId: string) {

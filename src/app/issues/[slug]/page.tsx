@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ViewTracker } from "@/components/ViewTracker";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/Breadcrumb";
 import { CitizenInterestSection } from "@/components/CitizenInterestSection";
@@ -60,6 +61,7 @@ export default async function IssueDetailPage({ params }: Props) {
 
   return (
     <>
+      <ViewTracker kind="issue" id={issue.id} />
       <PageHeader
         crumbs={[{ label: "ホーム", href: "/" }, { label: "社会問題DB", href: "/issues" }, { label: issue.title }]}
         title={issue.title}
@@ -300,6 +302,10 @@ export default async function IssueDetailPage({ params }: Props) {
               <dd>
                 {trendLabels[issue.trend]}（{sign(wow.change)}
                 {wow.change}%）
+              </dd>
+              <dt>閲覧数</dt>
+              <dd title="この社会問題のページと、関連作品のページの閲覧数の合計（累計）">
+                {issue.totalViews.toLocaleString("ja-JP")} 回
               </dd>
               <dt>関連作品</dt>
               <dd>{issue.workCount} 件</dd>

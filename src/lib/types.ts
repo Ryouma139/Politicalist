@@ -111,6 +111,8 @@ export interface Work {
   publishedAt: string;
   likes: number;
   comments: number;
+  /** 作品ページの閲覧数の累計（同じ人の短時間の読み込み直し・ボットは除く） */
+  views: number;
   sources: Source[];
   aiGenerated: boolean;
   editorsPick: boolean;
@@ -381,6 +383,8 @@ export interface WorkWithRelations extends Work {
 
 export interface IssueWithStats extends Issue {
   workCount: number;
+  /** 閲覧数の累計（社会問題ページ＋その社会問題の作品ページ） */
+  totalViews: number;
   /** 30日間の注目度スコア合計 */
   attention30d: number;
   /** 前週比（%） */

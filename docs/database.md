@@ -14,6 +14,7 @@
 | [supabase/migrations/20261214000000_moderation.sql](../supabase/migrations/20261214000000_moderation.sql) | 投稿の審査（承認待ち・差し戻し）と運営の操作履歴（[moderation.md](moderation.md)） |
 | [supabase/migrations/20261215000000_purge_deleted.sql](../supabase/migrations/20261215000000_purge_deleted.sql) | 削除済みの作品・コメントを30日後に完全に消す（`purge_deleted_content()`、pg_cron） |
 | [supabase/migrations/20261216000000_news.sql](../supabase/migrations/20261216000000_news.sql) | ニュースの取り込み（`news_feeds`、`news_items` の列の追加、`ingest_news()`。[news.md](news.md)） |
+| [supabase/migrations/20261217000000_page_views.sql](../supabase/migrations/20261217000000_page_views.sql) | 閲覧数（`work_daily_views`、`record_page_view()`。[3.9章](#39-注目度)） |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -115,7 +116,7 @@ PostgreSQL 上で 38 項目の確認を行い、すべて通っています。
 | 反応 | `likes` `comments` `follows` | いいね・コメント・フォロー |
 | 議論 | `polls` `poll_options` `poll_option_issues` `poll_votes` | 議論テーマと投票 |
 | 課金 | `submissions` `billing_payments` | 月間投稿数の記録と支払い |
-| 注目度 | `issue_daily_metrics` | 社会問題ごとの日次集計 |
+| 注目度 | `issue_daily_metrics` `work_daily_views` | 社会問題ごとの日次集計、作品ごとの日ごとの閲覧数 |
 | 掲載 | `features` `news_items` `news_item_works` | 特集・ニュース |
 | サイト全体 | `site_counters` | いいねの累計（稼働期間の判定） |
 
@@ -145,6 +146,7 @@ erDiagram
   polls ||--o{ poll_votes : ""
   users ||--o{ poll_votes : ""
   issues ||--o{ issue_daily_metrics : ""
+  works ||--o{ work_daily_views : ""
 ```
 
 ## 3. テーブル定義
@@ -437,8 +439,35 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 | `mentions` | int | ニュース言及数 |
 
 - **集計する列**：作品投稿数とコメント数は、`works` と `comments` から日次バッチで集計する。
-- **閲覧数**：閲覧ごとに1行ずつ保存すると量が多いので、その日の行の数を増やす形で直接加算する（または解析ツールから日次で取り込む）。
+- **閲覧数**：閲覧ごとに1行ずつ保存すると量が多いので、その日の行の数を直接加算する（`record_page_view()`。下記）。社会問題ページの閲覧に加えて、その社会問題の作品ページの閲覧も数える。
 - **スコア**：注目度スコア・前週比・傾向ラベルは保存せず、この表からアプリで計算する（[trends.md](trends.md)）。
+
+**`work_daily_views`** 作品ごとの日ごとの閲覧数
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `work_id` | uuid FK → works | 作品を完全削除すると行も消える |
+| `date` | date | 日本時間の日付。PK は（work_id, date） |
+| `views` | int | 閲覧数（0以上） |
+
+**閲覧を数える仕組み**
+
+```
+作品・社会問題のページを表示したブラウザ（components/ViewTracker.tsx）
+  → POST /api/views { kind: "work" | "issue", id }
+      ├ ボット（User-Agent で判定）は数えない
+      ├ 同じブラウザで同じページを30分以内に開き直したものは数えない（Cookie で覚える）
+      └ record_page_view(kind, id)（DB の関数）
+          ├ 公開中の作品・社会問題だけを数える（数えたら true）
+          ├ 作品なら work_daily_views に +1
+          └ どちらでも、その社会問題の issue_daily_metrics.views に +1
+```
+
+- **累計**：作品ページの「閲覧」と社会問題ページの「閲覧数」は、日ごとの行を足して出す。`works`・`issues` に累計の列を持たせないのは、更新のたびに `updated_at`（社会問題の新着順などに使う）が変わってしまうため。
+- **注目度への反映**：注目度は「日本時間の昨日までの30日」で計算するので、今日の閲覧は翌日から注目度に入る。
+- **水増しの防止**：`record_page_view()` は公開キー・ログインユーザー（`anon`・`authenticated`）からは呼べない。アプリのサーバーだけが呼ぶ。
+- **数えないもの**：公開前の作品（投稿者本人や運営が確認で開いたもの）、リンクの先読み（ブラウザで表示されたときだけ送るため）。
+- **モック版**：閲覧数はメモリに持つだけで、サーバーを止めると消える。
 
 ### 3.10 掲載・ニュース
 
@@ -487,6 +516,7 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 | 作品のいいね数・コメント数、フォロワー数 | **保存（キャッシュ）** | いいね・コメント・フォローの追加・取り消しと同じトランザクションで更新する。一覧の並び替えで毎回数えないため |
 | いいねの累計 | **保存** | `site_counters`（上記） |
 | 注目度スコア・30日合計・前週比・傾向ラベル | 計算 | `issue_daily_metrics` から |
+| 作品・社会問題の閲覧数（累計） | 計算 | `work_daily_views`・`issue_daily_metrics.views` の合計 |
 | 社会問題の関連作品数 | 計算 | `works`（公開中）を数える |
 | 社会問題の「議論 ○件」 | 計算 | 関連する公開中の作品の表示中のコメント数 ＋ その社会問題に結び付いた選択肢への投票数（[src/lib/discussion.ts](../src/lib/discussion.ts)） |
 | 選択肢の得票数・市民の関心 | 計算 | `poll_votes` を集計。締め切り後は変わらないので、必要ならキャッシュする |
@@ -508,6 +538,7 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 | `submissions` | (creator_id, submitted_at) | 月間投稿数 |
 | `poll_votes` | (option_id) | 得票数 |
 | `issue_daily_metrics` | (date) | トレンドの集計 |
+| `work_daily_views` | (date) | 日付での集計 |
 
 ## 6. セキュリティ
 
@@ -526,7 +557,7 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 4. ~~`Repository` インターフェースを DB 版で実装する~~ → [postgres-repository.ts](../src/lib/repository/postgres-repository.ts)。DB への接続は postgres.js。
 5. ~~`getRepository()` を環境変数で切り替える~~ → `DATA_SOURCE=mock | postgres`。
 6. ~~デモログインを本物の認証に置き換える~~ → Supabase Auth のメールアドレス＋パスワード（[auth.md](auth.md)）。デモログインは開発中だけ残す。
-7. 日次集計のバッチ（`issue_daily_metrics`）と、議論テーマの作成画面を作る。バッチ全体の分け方は [batch-jobs.md](batch-jobs.md)。
+7. 日次集計のバッチ（`issue_daily_metrics`）と、議論テーマの作成画面を作る。バッチ全体の分け方は [batch-jobs.md](batch-jobs.md)。閲覧数は自前で数える形で実装済み（[3.9章](#39-注目度)）。
 
 ## 8. 決めていただきたいこと
 
@@ -537,4 +568,3 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 | 本番の初期データ | サンプルデータを入れるか、空から始めるか |
 | 殿堂入り | 基準（[ranking.md](ranking.md)）。決まるまで `hall_of_fame_at` は使わない |
 | 退会したユーザーのデータ | コメント・いいね・投票をどう残すか |
-| 閲覧数の計測 | 自前で数えるか、解析ツール（Google Analytics など）から取り込むか |

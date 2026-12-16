@@ -123,7 +123,7 @@ interface SourceRow {
   published_at: string | null;
 }
 
-const toWork = (r: WorkRow, sources: SourceRow[]): Work => ({
+const toWork = (r: WorkRow, sources: SourceRow[], views = 0): Work => ({
   id: r.id,
   title: r.title,
   type: r.type,
@@ -135,6 +135,7 @@ const toWork = (r: WorkRow, sources: SourceRow[]): Work => ({
   publishedAt: iso(r.published_at),
   likes: r.like_count,
   comments: r.comment_count,
+  views,
   sources: sources
     .filter((s) => s.work_id === r.id)
     .map((s) => ({ title: s.title, publisher: s.publisher ?? "", url: s.url, publishedAt: s.published_at ?? "" })),
@@ -284,7 +285,7 @@ export class PostgresRepository implements Repository {
     if (rows.length === 0) return [];
     const issueIds = rows.map((r) => r.id);
 
-    const [sources, relations, tags, metrics, workStats, polls] = await Promise.all([
+    const [sources, relations, tags, metrics, workStats, polls, viewTotals] = await Promise.all([
       sql<{ issue_id: string; source_id: string; title: string; publisher: string | null; url: string; published_at: string | null }[]>`
         select s2.issue_id, s.id as source_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
         from issue_sources s2 join sources s on s.id = s2.source_id
@@ -315,6 +316,11 @@ export class PostgresRepository implements Repository {
         group by issue_id
       `,
       this.listPolls(),
+      sql<{ issue_id: string; views: number }[]>`
+        select issue_id, coalesce(sum(views), 0)::int as views from issue_daily_metrics
+        where issue_id in ${sql(issueIds)}
+        group by issue_id
+      `,
     ]);
 
     const interests = citizenInterests(polls);
@@ -370,6 +376,7 @@ export class PostgresRepository implements Repository {
         relatedIssueIds: relations.filter((x) => x.issue_id === r.id).map((x) => x.related_issue_id),
         tags: tags.filter((t) => t.issue_id === r.id).map((t) => t.name),
         workCount: stats?.work_count ?? 0,
+        totalViews: viewTotals.find((v) => v.issue_id === r.id)?.views ?? 0,
         attention30d: Math.round(series.reduce((a, b) => a + b, 0)),
         weekChange: wow,
         citizenInterests: interests
@@ -400,7 +407,8 @@ export class PostgresRepository implements Repository {
   private async withRelations(rows: WorkRow[]): Promise<WorkWithRelations[]> {
     if (rows.length === 0) return [];
     const { sql } = this;
-    const [sources, issues, creators] = await Promise.all([
+    const [views, sources, issues, creators] = await Promise.all([
+      this.workViews(rows.map((r) => r.id)),
       sql<SourceRow[]>`
         select ws.work_id, s.title, s.publisher, s.url, to_char(s.published_at, 'YYYY-MM-DD') as published_at
         from work_sources ws join sources s on s.id = ws.source_id
@@ -414,7 +422,7 @@ export class PostgresRepository implements Repository {
       const issue = issues.find((i) => i.id === r.issue_id);
       const creator = creators.find((c) => c.id === r.creator_id);
       if (!issue || !creator) return []; // 社会問題が非公開になった作品などは出さない
-      return [{ ...toWork(r, sources), issue, creator }];
+      return [{ ...toWork(r, sources, views.get(r.id) ?? 0), issue, creator }];
     });
   }
 
@@ -951,7 +959,23 @@ export class PostgresRepository implements Repository {
       where ws.work_id in ${this.sql(rows.map((r) => r.id))}
       order by ws.work_id, ws.sort_order
     `;
-    return rows.map((r) => toWork(r, sources));
+    const views = await this.workViews(rows.map((r) => r.id));
+    return rows.map((r) => toWork(r, sources, views.get(r.id) ?? 0));
+  }
+
+  /** 作品ごとの閲覧数の累計 */
+  private async workViews(ids: string[], db: Db = this.sql): Promise<Map<string, number>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db<{ work_id: string; views: number }[]>`
+      select work_id, sum(views)::int as views from work_daily_views where work_id in ${db(ids)} group by work_id
+    `;
+    return new Map(rows.map((r) => [r.work_id, r.views]));
+  }
+
+  async recordView(kind: "work" | "issue", id: string): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const [r] = await this.sql<{ counted: boolean }[]>`select record_page_view(${kind}, ${id}) as counted`;
+    return r.counted;
   }
 
   async reconfirmPermission(creatorId: string): Promise<CreatorPermission> {
@@ -1083,7 +1107,8 @@ export class PostgresRepository implements Repository {
       where ws.work_id in ${db(rows.map((r) => r.id))}
       order by ws.work_id, ws.sort_order
     `;
-    return rows.map((r) => toWork(r, sources));
+    const views = await this.workViews(rows.map((r) => r.id), db);
+    return rows.map((r) => toWork(r, sources, views.get(r.id) ?? 0));
   }
 
   async setEditorsPick(workId: string, pick: boolean, actorUserId: string): Promise<Work> {

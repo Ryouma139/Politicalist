@@ -130,6 +130,13 @@ export interface Repository {
     actorUserId?: string,
   ): Promise<CreatorPermission>;
 
+  // ---- 閲覧数（docs/trends.md 2章） ----
+  /**
+   * 作品・社会問題のページの閲覧を1回数える。公開中のものだけ数え、数えたら true。
+   * 作品の閲覧は、その社会問題の閲覧数にも数える。読み込み直し・ボットの除外は呼び出し側（/api/views）
+   */
+  recordView(kind: "work" | "issue", id: string): Promise<boolean>;
+
   // ---- 運営による作品・コメントの管理（権限判定は呼び出し側。ルールは lib/moderation.ts） ----
   /** 状態ごとの作品一覧。承認待ちは古い順（先に来たものから審査する）、それ以外は新しい順 */
   listWorksForAdmin(query: AdminWorkQuery): Promise<Paginated<WorkWithRelations>>;

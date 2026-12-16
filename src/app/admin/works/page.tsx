@@ -123,7 +123,7 @@ export default async function AdminWorksPage({ searchParams }: Props) {
                         {workTypeLabels[w.type]}
                         {w.aiGenerated && " ・ AI生成"}
                         {w.editorsPick && " ・ 編集部ピックアップ"} ・ 出典 {w.sources.length}件
-                        {w.status === "published" && ` ・ いいね ${formatCount(w.likes)}`}
+                        {w.status === "published" && ` ・ 閲覧 ${formatCount(w.views)} ・ いいね ${formatCount(w.likes)}`}
                       </span>
                       <div className="muted small" style={{ marginTop: 4, maxWidth: 420 }}>
                         {w.description}
