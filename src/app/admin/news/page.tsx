@@ -5,13 +5,14 @@ import { AdminNav, AdminNotice, requireAdmin, StatusTabs } from "@/components/ad
 import { PageHeader } from "@/components/Breadcrumb";
 import { Pagination } from "@/components/Pagination";
 import { formatDate } from "@/lib/format";
+import { daysUntilPurge, NEWS_PURGE_AFTER_DAYS } from "@/lib/moderation";
 import { getRepository } from "@/lib/repository";
 import type { AdminNewsItem, NewsStatus } from "@/lib/types";
 
 export const metadata: Metadata = { title: "ニュースの管理" };
 
-const STATUSES: NewsStatus[] = ["pending", "approved", "rejected"];
-const statusLabels: Record<NewsStatus, string> = { pending: "確認待ち", approved: "表示中", rejected: "表示しない" };
+const STATUSES: NewsStatus[] = ["pending", "approved", "rejected", "deleted"];
+const statusLabels: Record<NewsStatus, string> = { pending: "確認待ち", approved: "表示中", rejected: "表示しない", deleted: "削除済み" };
 
 type Props = { searchParams: Promise<{ status?: string; page?: string; msg?: string }> };
 
@@ -30,6 +31,20 @@ function ReviewForm({
   issues: { id: string; title: string }[];
   back: string;
 }) {
+  // 削除済み：「表示しない」に戻すだけ（2週間たつと完全に消える）
+  if (news.status === "deleted") {
+    const days = news.deletedAt ? daysUntilPurge(news.deletedAt, new Date(), NEWS_PURGE_AFTER_DAYS) : NEWS_PURGE_AFTER_DAYS;
+    return (
+      <form action={adminReviewNews} className="mod-form">
+        <input type="hidden" name="newsId" value={news.id} />
+        <input type="hidden" name="back" value={back} />
+        <span className="muted small">{days > 0 ? `あと${days}日で完全に消えます` : "次の自動削除で完全に消えます"}</span>
+        <button type="submit" name="status" value="rejected" className="btn btn-sm btn-outline">
+          元に戻す（表示しない）
+        </button>
+      </form>
+    );
+  }
   return (
     <form action={adminReviewNews} className="mod-form">
       <input type="hidden" name="newsId" value={news.id} />
@@ -59,6 +74,11 @@ function ReviewForm({
       {news.status !== "pending" && (
         <button type="submit" name="status" value="pending" className="btn btn-sm btn-ghost">
           確認待ちに戻す
+        </button>
+      )}
+      {news.status === "rejected" && (
+        <button type="submit" name="status" value="deleted" className="btn btn-sm btn-danger">
+          削除
         </button>
       )}
     </form>

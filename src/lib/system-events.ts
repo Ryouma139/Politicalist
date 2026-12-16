@@ -87,7 +87,7 @@ export function toActivities(events: SystemEvent[]): SystemActivity[] {
         detail:
           e.status === "failure"
             ? `失敗しました${e.message ? `：${e.message}` : ""}`
-            : `作品 ${n(e.summary.works)}件・コメント ${n(e.summary.comments)}件・使われなくなった出典 ${n(e.summary.sources)}件を完全に消しました`,
+            : `作品 ${n(e.summary.works)}件・コメント ${n(e.summary.comments)}件・ニュース ${n(e.summary.news)}件・使われなくなった出典 ${n(e.summary.sources)}件を完全に消しました`,
         by: sourceLabel(e.kind, e.source),
       });
       i += 1;

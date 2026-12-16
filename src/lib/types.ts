@@ -306,8 +306,8 @@ export interface NewsQuery {
 
 // ---- ニュースの取り込みと運営の確認（docs/news.md） ----
 
-/** pending: 確認待ち / approved: 表示する / rejected: 表示しない */
-export type NewsStatus = "pending" | "approved" | "rejected";
+/** pending: 確認待ち / approved: 表示する / rejected: 表示しない / deleted: 削除済み（2週間後に完全に消える） */
+export type NewsStatus = "pending" | "approved" | "rejected" | "deleted";
 
 export interface AdminNewsItem extends NewsItem {
   status: NewsStatus;
@@ -316,6 +316,8 @@ export interface AdminNewsItem extends NewsItem {
   /** 社会問題に結び付けたときに一致したタグ */
   matchedKeywords: string[];
   fetchedAt: string;
+  /** 削除済みにした日時（削除済みのときだけ） */
+  deletedAt?: string;
 }
 
 export interface NewsFeed {

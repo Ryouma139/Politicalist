@@ -9,6 +9,7 @@ import { citizenInterests } from "@/lib/citizen-interest";
 import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
 import {
+  canChangeNewsStatus,
   COMMENT_STATUSES,
   COMMENT_TRANSITIONS,
   InvalidTransitionError,
@@ -190,6 +191,7 @@ interface NewsRow {
   status: NewsStatus;
   matched_keywords: string[];
   fetched_at: Date;
+  deleted_at: Date | null;
   issue_title: string | null;
   issue_slug: string | null;
   category_id: CategoryId | null;
@@ -214,6 +216,7 @@ const toAdminNews = (r: NewsRow): AdminNewsItem => ({
   feedName: r.feed_name,
   matchedKeywords: r.matched_keywords,
   fetchedAt: iso(r.fetched_at),
+  ...(r.deleted_at ? { deletedAt: iso(r.deleted_at) } : {}),
 });
 
 interface FeedRow {
@@ -617,7 +620,7 @@ export class PostgresRepository implements Repository {
   private newsSelect(where: PendingQuery<Row[]>, limit: number, offset = 0) {
     const { sql } = this;
     return sql<NewsRow[]>`
-      select n.id, n.title, n.url, n.publisher, n.published_at, n.issue_id, n.status, n.matched_keywords, n.fetched_at,
+      select n.id, n.title, n.url, n.publisher, n.published_at, n.issue_id, n.status, n.matched_keywords, n.fetched_at, n.deleted_at,
              i.title as issue_title, i.slug as issue_slug, i.category_id, f.name as feed_name,
              coalesce((select array_agg(w.id order by w.published_at desc) from works w
                        where w.issue_id = n.issue_id and w.status = 'published'), '{}') as work_ids
@@ -1510,7 +1513,7 @@ export class PostgresRepository implements Repository {
 
   async countNewsByStatus() {
     const rows = await this.sql<{ status: NewsStatus; n: number }[]>`select status, count(*)::int as n from news_items group by status`;
-    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0, deleted: 0 };
     for (const r of rows) counts[r.status] = r.n;
     return counts;
   }
@@ -1519,16 +1522,20 @@ export class PostgresRepository implements Repository {
     const { sql } = this;
     if (!isUuid(newsId)) throw new NotFoundError("news");
     if (issueId !== undefined && !isUuid(issueId)) throw new NotFoundError("issue");
-    const updated = await sql`
-      update news_items
-      set status = ${status}::news_status,
-          issue_id = ${issueId ? sql`${issueId}::uuid` : sql`issue_id`},
-          reviewed_by = ${isUuid(actorUserId) ? actorUserId : null},
-          reviewed_at = now()
-      where id = ${newsId}
-      returning id
-    `;
-    if (updated.length === 0) throw new NotFoundError("news");
+    await sql.begin(async (tx) => {
+      const [cur] = await tx<{ status: NewsStatus }[]>`select status from news_items where id = ${newsId} for update`;
+      if (!cur) throw new NotFoundError("news");
+      // 削除できるのは「表示しない」だけ、削除済みからは「表示しない」にだけ戻せる
+      if (!canChangeNewsStatus(cur.status, status)) throw new InvalidTransitionError(cur.status, status);
+      await tx`
+        update news_items
+        set status = ${status}::news_status,
+            issue_id = ${issueId ? tx`${issueId}::uuid` : tx`issue_id`},
+            reviewed_by = ${isUuid(actorUserId) ? actorUserId : null},
+            reviewed_at = now()
+        where id = ${newsId}
+      `;
+    });
     const [row] = await this.newsSelect(sql`n.id = ${newsId}`, 1);
     return toAdminNews(row);
   }

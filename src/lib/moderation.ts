@@ -50,10 +50,19 @@ export const REASON_MAX = 500;
  * それまでは「削除済み」から元に戻せる
  */
 export const PURGE_AFTER_DAYS = 30;
+/** 削除済みのニュースは、削除からこの日数で完全に消える（作品・コメントより短い。docs/news.md） */
+export const NEWS_PURGE_AFTER_DAYS = 14;
+
+/** ニュースの状態の変え方。削除できるのは「表示しない」だけ、削除済みからは「表示しない」にだけ戻せる */
+export function canChangeNewsStatus(from: string, to: string): boolean {
+  if (to === "deleted") return from === "rejected";
+  if (from === "deleted") return to === "rejected";
+  return true;
+}
 
 /** 完全に削除されるまでの残り日数（0 なら次の自動削除で消える） */
-export function daysUntilPurge(deletedAt: string, now = new Date()): number {
-  const purgeAt = new Date(deletedAt).getTime() + PURGE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+export function daysUntilPurge(deletedAt: string, now = new Date(), afterDays = PURGE_AFTER_DAYS): number {
+  const purgeAt = new Date(deletedAt).getTime() + afterDays * 24 * 60 * 60 * 1000;
   return Math.max(0, Math.ceil((purgeAt - now.getTime()) / (24 * 60 * 60 * 1000)));
 }
 

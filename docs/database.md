@@ -19,6 +19,7 @@
 | [supabase/migrations/20261219000000_system_events.sql](../supabase/migrations/20261219000000_system_events.sql) | 自動処理の記録（`system_events`、`record_system_event()`。完全削除とニュースの取り込みの関数が記録を書くように置き換える。[3.11章](#311-サイト全体)） |
 | [supabase/migrations/20261220000000_poll_candidates.sql](../supabase/migrations/20261220000000_poll_candidates.sql) | 議論テーマの候補（`poll_candidates`）と、毎晩の自動準備（`schedule_next_poll()`、pg_cron の `schedule-next-poll`）。[debate.md](debate.md) 6章 |
 | [supabase/migrations/20261221000000_poll_three_weeks.sql](../supabase/migrations/20261221000000_poll_three_weeks.sql) | 議論テーマの期間を3週間にする（`schedule_next_poll()` の置き換え、見出しの既定値を「議論テーマ」に） |
+| [supabase/migrations/20261222000000_news_delete.sql](../supabase/migrations/20261222000000_news_delete.sql) | ニュースの削除（状態に「削除済み」、`deleted_at`）と、完全削除の関数にニュース（2週間）を加える |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -509,7 +510,7 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 
 | テーブル | 項目 |
 | --- | --- |
-| `news_items` | `id` uuid PK、`title`、`url`（一意）、`publisher`、`published_at`、`issue_id` FK、`status`（確認待ち・表示・非表示）、`feed_id` FK、`matched_keywords`、`fetched_at`、`reviewed_by`・`reviewed_at`（[news.md](news.md)） |
+| `news_items` | `id` uuid PK、`title`、`url`（一意）、`publisher`、`published_at`、`issue_id` FK、`status`（確認待ち・表示・非表示・削除済み）、`feed_id` FK、`matched_keywords`、`fetched_at`、`reviewed_by`・`reviewed_at`、`deleted_at`（削除から2週間で完全に消える）（[news.md](news.md)） |
 | `news_feeds` | 取得元（RSS）。`name`、`publisher`、`url`（一意）、`active`、`last_fetched_at`、`last_result` |
 | `news_item_works` | `news_id` FK、`work_id` FK（PK は2つの組） |
 

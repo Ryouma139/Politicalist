@@ -408,7 +408,7 @@ export async function adminDeletePoll(formData: FormData) {
 
 // ---- ニュースの運営（docs/news.md） ----
 
-const NEWS_STATUSES = ["pending", "approved", "rejected"] as const;
+const NEWS_STATUSES = ["pending", "approved", "rejected", "deleted"] as const;
 
 export async function adminReviewNews(formData: FormData) {
   const user = await requireAdminAction("/admin/news");
@@ -419,8 +419,9 @@ export async function adminReviewNews(formData: FormData) {
   let msg = `ok-news-${status}`;
   try {
     await getRepository().reviewNews(newsId, status, user.id, issueId);
-  } catch {
-    msg = "err-failed";
+  } catch (e) {
+    // 削除は「表示しない」からだけ。別の運営が先に操作して状態が変わっていた場合も
+    msg = e instanceof InvalidTransitionError ? "err-stale" : "err-failed";
   }
   revalidatePath("/", "layout");
   redirect(adminBack(formData, "/admin/news", msg));

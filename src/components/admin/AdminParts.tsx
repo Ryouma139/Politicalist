@@ -85,6 +85,7 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "ok-news-approved": { text: "表示するようにしました。関連する社会問題の作品ページに出ます。" },
   "ok-news-rejected": { text: "表示しないようにしました。" },
   "ok-news-pending": { text: "確認待ちに戻しました。" },
+  "ok-news-deleted": { text: "削除しました。2週間後に完全に消えます。それまでは「削除済み」から元に戻せます。" },
   "ok-feed-add": { text: "取得元を追加しました。次の取得から使われます。" },
   "ok-feed-update": { text: "取得元を更新しました。" },
   "err-feed": { text: "取得元を追加できませんでした。名前・発行元（50文字まで）と、RSS の URL（http:// か https:// で始まる）を確認してください。", error: true },
@@ -136,7 +137,8 @@ export function StatusTabs<S extends string>({
           className={`status-tab${s === current ? " active" : ""}`}
         >
           {labels[s]}
-          <span className="muted small">（{counts[s].toLocaleString("ja-JP")}）</span>
+          {/* 件数がない状態（状態を足した直後など）は 0 と出す。画面全体を止めないため */}
+          <span className="muted small">（{(counts[s] ?? 0).toLocaleString("ja-JP")}）</span>
         </Link>
       ))}
     </div>

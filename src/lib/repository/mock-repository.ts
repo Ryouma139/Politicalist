@@ -40,6 +40,8 @@ import type {
   WorkWithRelations,
 } from "@/lib/types";
 import {
+  canChangeNewsStatus,
+  NEWS_PURGE_AFTER_DAYS,
   COMMENT_STATUSES,
   COMMENT_TRANSITIONS,
   InvalidTransitionError,
@@ -135,11 +137,18 @@ export class MockRepository implements Repository {
         works += 1;
       }
     }
+    // 削除済みのニュース（削除から2週間）
+    const newsBefore = this.news.length;
+    const newsLimit = Date.now() - NEWS_PURGE_AFTER_DAYS * DAY;
+    this.news = this.news.filter((n) => !(n.status === "deleted" && n.deletedAt && new Date(n.deletedAt).getTime() < newsLimit));
+    const news = newsBefore - this.news.length;
     const before = this.comments.length;
     this.comments = this.comments.filter((c) => !(c.status === "deleted" && expired(c.deletedAt)));
     // モック版は一覧を開くたびに消すので、消したものがあったときだけ記録する（DB 版は毎日の実行ごとに記録）
     const comments = before - this.comments.length;
-    if (works > 0 || comments > 0) this.pushEvent({ kind: "purge", status: "success", source: "manual", summary: { works, comments, sources: 0 } });
+    if (works > 0 || comments > 0 || news > 0) {
+      this.pushEvent({ kind: "purge", status: "success", source: "manual", summary: { works, comments, sources: 0, news } });
+    }
   }
   private submissions = [...data.submissions];
   /** 支払い済み `${creatorId}:${month}:${ruleId}`。決済が未実装のため常に空 */
@@ -818,6 +827,7 @@ export class MockRepository implements Repository {
   }
 
   async listNewsForAdmin(q: { status?: NewsStatus; page?: number; perPage?: number }) {
+    this.purgeExpired();
     const status = q.status ?? "pending";
     const list = this.news.filter((n) => n.status === status).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
     const page = paginate(list, q.page, q.perPage);
@@ -825,7 +835,8 @@ export class MockRepository implements Repository {
   }
 
   async countNewsByStatus() {
-    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    this.purgeExpired();
+    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0, deleted: 0 };
     for (const n of this.news) counts[n.status] += 1;
     return counts;
   }
@@ -833,10 +844,13 @@ export class MockRepository implements Repository {
   async reviewNews(newsId: string, status: NewsStatus, _actorUserId: string, issueId?: string) {
     const n = this.news.find((x) => x.id === newsId);
     if (!n) throw new Error("news not found");
+    if (!canChangeNewsStatus(n.status, status)) throw new InvalidTransitionError(n.status, status);
     if (issueId) {
       if (!data.issues.some((i) => i.id === issueId)) throw new Error("issue not found");
       n.issueId = issueId;
     }
+    if (status === "deleted" && n.status !== "deleted") n.deletedAt = new Date().toISOString();
+    if (status !== "deleted") n.deletedAt = undefined;
     n.status = status;
     return this.toAdminNews(n);
   }
