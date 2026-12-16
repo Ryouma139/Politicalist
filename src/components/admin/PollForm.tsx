@@ -7,16 +7,18 @@ import {
   type PollFormState,
 } from "@/app/actions";
 import {
+  POLL_DEFAULT_TITLE,
+  POLL_DURATION_DAYS,
   POLL_LABEL_MAX,
-  POLL_MAX_DAYS,
   POLL_OPTIONS_MAX,
+  pollLastDate,
   POLL_QUESTION_MAX,
   type PollFormValues,
 } from "@/lib/polls";
 
 /**
  * 議論テーマ・テーマの候補を作るフォーム（運営画面）。エラーのときに入力が消えないよう、値はここで持つ。
- * mode = "candidate" は候補（日付なし。毎晩、翌日のテーマがなければ上から順にテーマになる）
+ * mode = "candidate" は候補（日付なし。受付中のテーマが終わる夜に、上から順に次のテーマになる）
  */
 export function PollForm({
   issues,
@@ -33,10 +35,9 @@ export function PollForm({
     PollFormValues
   >(isCandidate ? adminAddPollCandidate : adminCreatePoll, null);
   const [v, setV] = useState<PollFormValues>({
-    title: "今日の議論テーマ",
+    title: POLL_DEFAULT_TITLE,
     question: "",
     startDate: defaultDate,
-    endDate: defaultDate,
     options: [
       { label: "", issueId: "" },
       { label: "", issueId: "" },
@@ -68,7 +69,8 @@ export function PollForm({
       </h2>
       {isCandidate && (
         <p className="form-hint" style={{ marginBottom: 12 }}>
-          候補は、翌日のテーマがない夜（23:30）に、上から順に翌日のテーマになります。
+          受付中のテーマが終わる夜（23:30）に、上から順に、翌日から
+          {POLL_DURATION_DAYS / 7}週間のテーマになります。
         </p>
       )}
       <div className="form-field">
@@ -80,7 +82,7 @@ export function PollForm({
           onChange={(e) => set({ title: e.target.value })}
         />
         <span className="form-hint">
-          空にすると「今日の議論テーマ」になります。
+          空にすると「{POLL_DEFAULT_TITLE}」になります。
         </span>
       </div>
       <div className="form-field">
@@ -110,28 +112,20 @@ export function PollForm({
               aria-label="開始日"
               required
               value={v.startDate}
-              onChange={(e) =>
-                set({
-                  startDate: e.target.value,
-                  endDate:
-                    e.target.value > v.endDate ? e.target.value : v.endDate,
-                })
-              }
+              onChange={(e) => set({ startDate: e.target.value })}
             />
-            <span>0:00 〜</span>
-            <input
-              type="date"
-              aria-label="最終日"
-              required
-              value={v.endDate}
-              min={v.startDate}
-              onChange={(e) => set({ endDate: e.target.value })}
-            />
-            <span>23:59</span>
+            <span>
+              0:00 〜{" "}
+              {v.startDate
+                ? pollLastDate(v.startDate).replaceAll("-", ".")
+                : "—"}{" "}
+              23:59
+            </span>
           </div>
           <span className="form-hint">
-            ふつうは1日1テーマです（最長{POLL_MAX_DAYS}
-            日）。ほかのテーマと期間が重ならないようにします。
+            受付期間は開始日から{POLL_DURATION_DAYS / 7}週間（
+            {POLL_DURATION_DAYS}
+            日）です。ほかのテーマと期間が重ならないようにします。
           </span>
         </div>
       )}

@@ -27,7 +27,7 @@ export default async function DebatePage() {
       <PageHeader
         crumbs={[{ label: "ホーム", href: "/" }, { label: "議論" }]}
         title="議論"
-        lead="毎日のテーマ投票と、その結果。過半数を集めた声は、関連する社会問題に「市民の関心」として残ります。"
+        lead="3週間ごとのテーマ投票と、その結果。過半数を集めた声は、関連する社会問題に「市民の関心」として残ります。"
       />
       <div className="container detail-grid">
         <div>

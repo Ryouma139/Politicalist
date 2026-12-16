@@ -73,7 +73,7 @@ export default async function AdminPollsPage({ searchParams }: Props) {
           { label: "議論" },
         ]}
         title="議論テーマ"
-        lead="1日1問の議論テーマ。毎晩 23:30 に、翌日のテーマがなければ候補から作り、候補もなければ受付中のテーマを1日延ばします。"
+        lead="議論テーマは1つ3週間。受付中のテーマが終わる夜（23:30）に、候補から次の3週間のテーマを作ります。候補がなければ、受付中のテーマを1日ずつ延ばします。"
       >
         <form action={adminSchedulePollNow}>
           <button type="submit" className="btn btn-outline">
@@ -146,7 +146,7 @@ function PollGroup({
         {list.length === 0 ? (
           <p className="muted small" style={{ padding: 16 }}>
             {status === "upcoming"
-              ? "予定のテーマはありません。毎晩、下の候補から翌日のテーマが作られます。"
+              ? "予定のテーマはありません。受付中のテーマが終わる夜に、下の候補から次のテーマが作られます。"
               : "ありません。"}
           </p>
         ) : (
@@ -177,7 +177,7 @@ function PollGroup({
   );
 }
 
-/** テーマの候補（毎晩、上から順に翌日のテーマになる） */
+/** テーマの候補（受付中のテーマが終わる夜に、上から順に次の3週間のテーマになる） */
 function CandidateSection({
   candidates,
   used,
@@ -200,7 +200,7 @@ function CandidateSection({
       {low && (
         <p className="notice notice-warn" style={{ margin: "12px 16px 0" }}>
           {candidates.length === 0
-            ? "候補がありません。翌日のテーマがない夜は、受付中のテーマが1日延びます。"
+            ? "候補がありません。受付中のテーマが終わる夜に候補がないと、そのテーマが1日ずつ延びます。"
             : `候補が残り${candidates.length}件です。足りなくなると、受付中のテーマが延びます。`}
           右のフォームから候補を足してください。
         </p>

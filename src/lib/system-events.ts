@@ -37,18 +37,21 @@ export interface SystemActivity {
 
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
+const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+const until = (e: SystemEvent) => (e.summary.until ? `〜${md(String(e.summary.until))}` : "");
+
 /** 議論テーマの準備の結果（schedule_next_poll() の summary.action） */
 function pollScheduleDetail(e: SystemEvent): string {
   const date = String(e.summary.date ?? "");
-  const day = date ? `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}` : "翌日";
+  const day = date ? md(date) : "翌日";
   const q = e.summary.question ? `「${e.summary.question}」` : "";
   switch (e.summary.action) {
     case "created":
-      return `${day}のテーマを候補から作りました：${q}（残りの候補 ${n(e.summary.remaining)}件）`;
+      return `${day}${until(e)}のテーマを候補から作りました：${q}（残りの候補 ${n(e.summary.remaining)}件）`;
     case "extended":
       return `候補がないため、受付中のテーマ${q}を${day}まで延ばしました`;
     case "exists":
-      return `${day}のテーマはすでにあります：${q}`;
+      return `${day}も受付中のテーマがあります：${q}`;
     default:
       return e.message ?? `${day}のテーマを用意できませんでした`;
   }

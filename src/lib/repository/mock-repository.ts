@@ -51,7 +51,7 @@ import { weekOverWeek } from "@/lib/attention";
 import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
 import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { matchIssue } from "@/lib/news-match";
-import { addDays, jstDate, jstDayStart } from "@/lib/polls";
+import { addDays, jstDate, jstDayStart, POLL_DURATION_DAYS } from "@/lib/polls";
 import * as data from "./mock-data";
 import { CreatorApplicationError, PollError, type Repository } from "./types";
 
@@ -461,10 +461,11 @@ export class MockRepository implements Repository {
     }
     const [cand] = await this.listPollCandidates({ limit: 1 });
     if (cand) {
-      const poll = await this.createPoll({ ...cand, startsAt: tStart, endsAt: tEnd });
+      // 候補から作るテーマは、明日から3週間
+      const poll = await this.createPoll({ ...cand, startsAt: tStart, endsAt: jstDayStart(addDays(tomorrow, POLL_DURATION_DAYS)) });
       cand.usedAt = new Date().toISOString();
       cand.usedPollId = poll.id;
-      log({ action: "created", question: cand.question, remaining: (await this.listPollCandidates()).length });
+      log({ action: "created", until: addDays(tomorrow, POLL_DURATION_DAYS - 1), question: cand.question, remaining: (await this.listPollCandidates()).length });
       return "created";
     }
     const now = Date.now();

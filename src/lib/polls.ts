@@ -7,8 +7,15 @@ export const POLL_OPTIONS_MAX = 6;
 export const POLL_QUESTION_MAX = 200;
 export const POLL_TITLE_MAX = 50;
 export const POLL_LABEL_MAX = 50;
-/** 1つのテーマの受付期間の上限（日） */
-export const POLL_MAX_DAYS = 14;
+/** 1つのテーマの受付期間（日）。開始日の 0:00 から、21日目の 23:59 まで（3週間） */
+export const POLL_DURATION_DAYS = 21;
+/** 見出しを空にしたときの見出し */
+export const POLL_DEFAULT_TITLE = "議論テーマ";
+
+/** 開始日から、受付の最終日（日本時間の日付） */
+export function pollLastDate(startDate: string): string {
+  return addDays(startDate, POLL_DURATION_DAYS - 1);
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -50,8 +57,8 @@ export const pollStatusLabels: Record<PollStatus, string> = { upcoming: "予定"
 export interface PollFormValues {
   title: string;
   question: string;
+  /** 開始日。締め切りは POLL_DURATION_DAYS 日後（候補では使わない） */
   startDate: string;
-  endDate: string;
   options: { label: string; issueId: string }[];
   includeOther: boolean;
 }
@@ -59,8 +66,8 @@ export interface PollFormValues {
 type Fail = { ok: false; message: string };
 
 /** 見出し・問い・選択肢を確かめる（テーマと候補で共通） */
-export function parsePollBody(v: Omit<PollFormValues, "startDate" | "endDate">): { ok: true; input: NewPollCandidateInput } | Fail {
-  const title = v.title.trim() || "今日の議論テーマ";
+export function parsePollBody(v: Omit<PollFormValues, "startDate">): { ok: true; input: NewPollCandidateInput } | Fail {
+  const title = v.title.trim() || POLL_DEFAULT_TITLE;
   const question = v.question.trim();
   if (!question) return { ok: false, message: "問いを入力してください。" };
   if ([...question].length > POLL_QUESTION_MAX) return { ok: false, message: `問いは${POLL_QUESTION_MAX}文字以内で入力してください。` };
@@ -83,16 +90,12 @@ export function parsePollForm(v: PollFormValues, now = new Date()): { ok: true; 
   const body = parsePollBody(v);
   if (!body.ok) return body;
 
-  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-  if (!dateRe.test(v.startDate) || !dateRe.test(v.endDate)) return { ok: false, message: "受付期間の日付を入力してください。" };
-  if (v.endDate < v.startDate) return { ok: false, message: "受付の最終日は、開始日と同じか後の日にしてください。" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.startDate)) return { ok: false, message: "開始日を入力してください。" };
   if (v.startDate < jstDate(now)) return { ok: false, message: "開始日は今日以降にしてください。" };
-  const days = Math.round((new Date(`${v.endDate}T00:00:00Z`).getTime() - new Date(`${v.startDate}T00:00:00Z`).getTime()) / DAY_MS) + 1;
-  if (days > POLL_MAX_DAYS) return { ok: false, message: `受付期間は${POLL_MAX_DAYS}日以内にしてください。` };
 
   return {
     ok: true,
-    input: { ...body.input, startsAt: jstDayStart(v.startDate), endsAt: jstDayStart(addDays(v.endDate, 1)) },
+    input: { ...body.input, startsAt: jstDayStart(v.startDate), endsAt: jstDayStart(addDays(v.startDate, POLL_DURATION_DAYS)) },
   };
 }
 
