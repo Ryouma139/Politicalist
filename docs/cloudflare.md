@@ -26,7 +26,7 @@ Next.js を OpenNext（`@opennextjs/cloudflare`）で Cloudflare Workers に載�
    ```bash
    npx wrangler hyperdrive create politicalist-db --connection-string="postgresql://postgres.xxxx:パスワード@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"
    ```
-   表示された `id` を [wrangler.jsonc](../wrangler.jsonc) の `hyperdrive[0].id` に入れます（今は `0000…` の仮の値）。
+   表示された `id` を [wrangler.jsonc](../wrangler.jsonc) の `hyperdrive[0].id` に入れます（作成済み：Hyperdrive「politicalist」）。
    - Transaction pooler（ポート 6543）は使わない。Hyperdrive が自分で接続をまとめるため、二重になる。
 3. **ブラウザ用の値**：`NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY`・`NEXT_PUBLIC_SITE_URL` は **ビルドのときに** 埋め込まれます。`npm run deploy` は `.env.local` からこの3つだけを読むので、本番の URL（`NEXT_PUBLIC_SITE_URL`）を `.env.local` に入れてからデプロイします。
 4. **デプロイ**：`npm run deploy`。表示された `*.workers.dev` の URL で動くことを確かめます。
@@ -61,8 +61,24 @@ OpenNext は、ビルドのときに `.env`・`.env.local` などの中身を **
 
 - OpenNext は Windows を完全にはサポートしていません（ビルドの最初に警告が出る）。ビルドとデプロイは動くことを確かめていますが、うまくいかないときは WSL で実行してください。
 - **`npm run preview` は、Windows の「スマート アプリ コントロール」が有効だと動きません**。手元で Workers を動かすプログラム（`workerd.exe`）がブロックされるためです（`spawn UNKNOWN` のエラー）。その場合は WSL で動かすか、デプロイして `*.workers.dev` で確かめます。
-- 代わりに、Cloudflare の **Workers Builds**（GitHub のリポジトリをつなぐと、push のたびに Cloudflare 側でビルド・デプロイする）を使うこともできます。その場合、ビルドのコマンドは `npx opennextjs-cloudflare build`、デプロイのコマンドは `npx opennextjs-cloudflare deploy` にし、`NEXT_PUBLIC_*` はダッシュボードのビルド用の変数に入れます（Cloudflare 側には `.env.local` がないので、3章の問題は起きない）。
+- 代わりに、Cloudflare の **Workers Builds**（GitHub のリポジトリをつなぐと、push のたびに Cloudflare 側でビルド・デプロイする）を使うこともできます（6章）。
 
-## 6. まだ確かめていないこと
+## 6. GitHub 連携（Workers Builds）
+
+GitHub のリポジトリを Cloudflare につなぐと、`main` に push するたびに Cloudflare 側でビルドとデプロイが行われます。Cloudflare 側には `.env.local` がないので、3章の問題は起きません。
+
+Workers & Pages → politicalist → Settings → Build で設定します。
+
+| 項目 | 値 |
+| --- | --- |
+| Build command | `npm run cf:build`（ビルドの後、秘密の値が入っていないかも確かめる） |
+| Deploy command | `npx opennextjs-cloudflare deploy`（既定の `npx wrangler deploy` では動かない） |
+| Build variables | `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`NEXT_PUBLIC_SITE_URL`（ビルドのときに埋め込むので、実行時の Variables ではなくビルド用に入れる） |
+
+- `DATABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY` は入れない（Worker では使わない）。
+- Cloudflare の Worker の名前は、[wrangler.jsonc](../wrangler.jsonc) の `name`（と `services` の `service`）と同じにする。違うとビルドが失敗する。
+- Hyperdrive の id（2章）を wrangler.jsonc に入れてから push する。
+
+## 7. まだ確かめていないこと
 
 - 実際の Cloudflare の上での動作（Hyperdrive 経由の DB の読み書き、ログイン、Server Actions）。手元の PC では 5章の理由で Workers として動かせなかったので、最初のデプロイの後に `*.workers.dev` で主なページと操作（ログイン、いいね、投稿、運営の承認）を確かめる。

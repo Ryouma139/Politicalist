@@ -18,10 +18,14 @@
   ],
   "hyperdrive": [
     {
-      // Supabase への接続プール。id は `npx wrangler hyperdrive create` で作ったものに置き換える
-      // 手元の確認（npm run preview）では、環境変数 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE の接続文字列を使う
+      // Supabase への接続プール（Cloudflare の Hyperdrive「politicalist」。Supabase の Session pooler、ポート 5432 につなぐ）
       "binding": "HYPERDRIVE",
-      "id": "00000000000000000000000000000000"
+      "id": "b49996860a444646939ae6714b8e814d",
+      // 手元で Workers を動かすときの接続先（本番では使わない）。
+      // `opennextjs-cloudflare deploy` がデプロイの前に手元の模擬環境を作り、そのときにこの値がないとエラーになるため、仮の値を入れている（接続はしない）。
+      // npm run preview では、.env.local の DATABASE_URL を環境変数 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE で渡し、こちらより優先される。
+      // 秘密の値（本当の接続文字列）はここに書かない
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/postgres"
     }
   ],
   "vars": {

@@ -452,8 +452,8 @@
 - [x] **DB の接続をリクエストごとにする**：Workers では Hyperdrive 経由で、リクエストごとに接続を作るようにした（[src/lib/repository/index.ts](../src/lib/repository/index.ts)）。Node.js（`npm run dev`）では今までどおり
 - [x] **ビルドとデプロイの設定**：`@opennextjs/cloudflare`・`wrangler`、[wrangler.jsonc](../wrangler.jsonc)、[open-next.config.ts](../open-next.config.ts)、`npm run cf:build` / `preview` / `deploy`
 - [x] **秘密の値を Worker に入れない**：OpenNext は `.env.local` を Worker に埋め込むため、ビルドの間だけ退避し、入っていないことを確かめてからデプロイする（[scripts/cloudflare.mjs](../scripts/cloudflare.mjs)、[cloudflare.md](cloudflare.md) 3章）
-- [ ] **Hyperdrive を作り、id を wrangler.jsonc に入れる**（今は仮の値。[cloudflare.md](cloudflare.md) 2章）
-- [ ] **最初のデプロイの後に、`*.workers.dev` で動作を確かめる**：手元の PC は Windows のスマート アプリ コントロールで Workers を動かせず、Workers の上での動作はまだ確かめていない（[cloudflare.md](cloudflare.md) 5・6章）
+- [x] **Hyperdrive を作り、id を wrangler.jsonc に入れる**（[cloudflare.md](cloudflare.md) 2章）
+- [ ] **最初のデプロイの後に、`*.workers.dev` で動作を確かめる**：手元の PC は Windows のスマート アプリ コントロールで Workers を動かせず、Workers の上での動作はまだ確かめていない（[cloudflare.md](cloudflare.md) 5・7章）
 - [ ] **`NEXT_PUBLIC_SITE_URL` に本番の URL を入れてからビルドする**、Supabase の Redirect URLs に本番の URL を登録する
 - [ ] **プライバシーポリシー**：【ホスティング事業者】に Cloudflare, Inc.、【所在国】に米国（データの保存先の地域も確認）
 - [x] **動画の投稿を止める**：投稿画面の種類はイラストだけにし、サーバー側でも動画を受け付けない（「動画の投稿は準備中です」）。再開するときは [src/lib/format.ts](../src/lib/format.ts) の `SUBMITTABLE_WORK_TYPES` に `"video"` を足す
