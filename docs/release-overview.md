@@ -433,7 +433,7 @@
 
 ### 6.1 必ず対応すること
 
-- [ ] **プライバシーポリシーの【 】を埋める**：運営者名・住所・連絡先・保存先の国・ホスティング事業者・制定日。専門家の確認（[privacy.md](privacy.md)）
+- [x] **プライバシーポリシーの【 】を埋める**：運営者名（R）・連絡先・制定日（2026年12月17日）・保存先（シンガポール）・ホスティング（Cloudflare, Inc.・米国）は記入済み。代表者と決済代行の行は削除。住所の行は削除。専門家の確認（[privacy.md](privacy.md)）
 - [ ] **ニュースの取得元の利用規約を確認する**：NHK などの RSS は個人・非営利に限ることが多い。有料機能があるため、許諾を取るか取得元を変える（[news.md](news.md) 4章）
 - [ ] **本番の環境変数**：`DATA_SOURCE=postgres`、`DATABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`（ブラウザに出さない）、`NEXT_PUBLIC_SITE_URL`。`ENABLE_DEMO_LOGIN` は設定しない
 - [ ] **Supabase の設定**：Authentication → URL Configuration の Redirect URLs に本番の URL を登録（[auth.md](auth.md)）
@@ -455,7 +455,7 @@
 - [x] **Hyperdrive を作り、id を wrangler.jsonc に入れる**（[cloudflare.md](cloudflare.md) 2章）
 - [ ] **最初のデプロイの後に、`*.workers.dev` で動作を確かめる**：手元の PC は Windows のスマート アプリ コントロールで Workers を動かせず、Workers の上での動作はまだ確かめていない（[cloudflare.md](cloudflare.md) 5・7章）
 - [ ] **`NEXT_PUBLIC_SITE_URL` に本番の URL を入れてからビルドする**、Supabase の Redirect URLs に本番の URL を登録する
-- [ ] **プライバシーポリシー**：【ホスティング事業者】に Cloudflare, Inc.、【所在国】に米国（データの保存先の地域も確認）
+- [x] **プライバシーポリシー**：ホスティング事業者に Cloudflare, Inc.（米国）、保存先にシンガポール（Supabase の ap-southeast-1）を記入
 - [x] **動画の投稿を止める**：投稿画面の種類はイラストだけにし、サーバー側でも動画を受け付けない（「動画の投稿は準備中です」）。再開するときは [src/lib/format.ts](../src/lib/format.ts) の `SUBMITTABLE_WORK_TYPES` に `"video"` を足す
 
 **画像・動画の保存先（公開後に対応）**
