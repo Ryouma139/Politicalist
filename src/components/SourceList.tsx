@@ -11,7 +11,8 @@ export function SourceList({ sources }: { sources: Source[] }) {
             {s.title}
           </a>
           <div className="muted small">
-            {s.publisher} ・ {formatDate(s.publishedAt)}
+            {s.publisher}
+            {s.publishedAt && ` ・ ${formatDate(s.publishedAt)}`}
           </div>
         </li>
       ))}

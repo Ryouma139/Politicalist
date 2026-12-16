@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { getCurrentUser } from "@/lib/auth";
 
-export function Footer() {
+export async function Footer() {
+  const user = await getCurrentUser();
   return (
     <footer className="site-footer">
       <div className="container footer-grid">
@@ -16,9 +18,10 @@ export function Footer() {
         </div>
         <div>
           <h3>参加する</h3>
-          <Link href="/submit">作品を投稿</Link>
+          {/* 投稿はクリエイターだけ、登録の申請はクリエイターでも運営でもない人だけに出す */}
+          {user?.role === "creator" && <Link href="/submit">作品を投稿</Link>}
           <Link href="/guidelines">投稿ガイドライン</Link>
-          <Link href="/creator-apply">クリエイター登録</Link>
+          {user?.role !== "creator" && user?.role !== "admin" && <Link href="/creator-apply">クリエイター登録</Link>}
         </div>
         <div>
           <h3>運営</h3>

@@ -4,12 +4,8 @@ import type { IssueDetail, Source } from "@/lib/types";
 
 type DetailSeed = IssueDetail & { extraSources: Source[] };
 
-const s = (title: string, publisher: string, publishedAt: string): Source => ({
-  title,
-  publisher,
-  url: "https://example.com/source",
-  publishedAt,
-});
+/** 出典（mock-data.ts の src と同じ。実在するページ。公表日が決まっていない資料は publishedAt を空にする） */
+const s = (title: string, publisher: string, url: string, publishedAt = ""): Source => ({ title, publisher, url, publishedAt });
 
 export const issueDetails: Record<string, DetailSeed> = {
   i1: {
@@ -41,7 +37,10 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i6", "i8", "i5"],
     tags: ["物価", "賃金", "家計", "円安", "利上げ"],
-    extraSources: [s("食品主要メーカー値上げ動向調査", "民間調査会社", "2026-11-30")],
+    extraSources: [
+      s("経済・物価情勢の展望（展望レポート）", "日本銀行", "https://www.boj.or.jp/mopo/outlook/index.htm"),
+      s("賃金構造基本統計調査", "厚生労働省", "https://www.mhlw.go.jp/toukei/list/chinginkouzou.html"),
+    ],
   },
   i2: {
     background: [
@@ -71,7 +70,17 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i9", "i1"],
     tags: ["防衛費", "増税", "国債", "予算", "国会"],
-    extraSources: [s("防衛力整備計画", "防衛省", "2026-03-20")],
+    extraSources: [
+      s(
+        "「国家安全保障戦略」・「国家防衛戦略」・「防衛力整備計画」",
+        "防衛省",
+        "https://www.mod.go.jp/j/policy/agenda/guideline/index.html",
+        "2022-12-16",
+      ),
+      s("予算の概要", "防衛省", "https://www.mod.go.jp/j/budget/yosan_gaiyo/index.html"),
+      s("防衛白書", "防衛省", "https://www.mod.go.jp/j/press/wp/index.html"),
+      s("毎年度の税制改正", "財務省", "https://www.mof.go.jp/tax_policy/tax_reform/index.html"),
+    ],
   },
   i3: {
     background: [
@@ -102,8 +111,9 @@ export const issueDetails: Record<string, DetailSeed> = {
     relatedIssueIds: ["i8", "i1"],
     tags: ["生成AI", "雇用", "リスキリング", "労働移動"],
     extraSources: [
-      s("リスキリング支援策の概要", "経済産業省", "2026-09-10"),
-      s("職業安定業務統計", "厚生労働省", "2026-11-28"),
+      s("一般職業紹介状況（職業安定業務統計）", "厚生労働省", "https://www.mhlw.go.jp/toukei/list/114-1.html"),
+      s("AI事業者ガイドライン検討会", "経済産業省", "https://www.meti.go.jp/shingikai/mono_info_service/ai_shakai_jisso/index.html"),
+      s("情報通信白書", "総務省", "https://www.soumu.go.jp/johotsusintokei/whitepaper/"),
     ],
   },
   i4: {
@@ -134,7 +144,20 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i8", "i10"],
     tags: ["少子化", "支援金", "児童手当", "子育て"],
-    extraSources: [s("人口動態統計（概数）", "厚生労働省", "2026-06-05")],
+    extraSources: [
+      s("人口動態調査", "厚生労働省", "https://www.mhlw.go.jp/toukei/list/81-1.html"),
+      s(
+        "加速化プランによる子育て支援の拡充と子ども・子育て支援金",
+        "こども家庭庁",
+        "https://www.cfa.go.jp/policies/kodomokosodateshienkin/",
+      ),
+      s(
+        "日本の将来推計人口（令和5年推計）",
+        "国立社会保障・人口問題研究所",
+        "https://www.ipss.go.jp/pp-zenkoku/j/zenkoku2023/pp_zenkoku2023.asp",
+        "2023-04-26",
+      ),
+    ],
   },
   i5: {
     background: [
@@ -163,7 +186,11 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i1"],
     tags: ["電力", "節電", "再エネ", "原発", "電気料金"],
-    extraSources: [s("エネルギー白書", "資源エネルギー庁", "2026-06-14")],
+    extraSources: [
+      s("エネルギー白書", "資源エネルギー庁", "https://www.enecho.meti.go.jp/about/whitepaper/index.html"),
+      s("大雨や猛暑日など（極端現象）のこれまでの変化", "気象庁", "https://www.data.jma.go.jp/cpdinfo/extreme/extreme_p.html"),
+      s("電力広域的運営推進機関（OCCTO）", "電力広域的運営推進機関", "https://www.occto.or.jp/"),
+    ],
   },
   i6: {
     background: [
@@ -191,7 +218,11 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i1", "i7"],
     tags: ["消費税", "軽減税率", "インボイス", "減税"],
-    extraSources: [s("税収に関する資料", "財務省", "2026-07-02")],
+    extraSources: [
+      s("税収に関する資料", "財務省", "https://www.mof.go.jp/tax_policy/summary/condition/a03.htm"),
+      s("消費税、酒税など（消費課税）", "財務省", "https://www.mof.go.jp/tax_policy/summary/consumption/index.htm"),
+      s("負担率に関する資料", "財務省", "https://www.mof.go.jp/tax_policy/summary/condition/a04.htm"),
+    ],
   },
   i7: {
     background: [
@@ -219,7 +250,10 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i6"],
     tags: ["ふるさと納税", "返礼品", "地方財政", "住民税"],
-    extraSources: [],
+    extraSources: [
+      s("ふるさと納税 関連資料", "総務省", "https://www.soumu.go.jp/main_sosiki/jichi_zeisei/czaisei/czaisei_seido/furusato/archive/"),
+      s("ふるさと納税の理念", "総務省", "https://www.soumu.go.jp/main_sosiki/jichi_zeisei/czaisei/czaisei_seido/furusato/policy/"),
+    ],
   },
   i8: {
     background: [
@@ -248,7 +282,11 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i10", "i4", "i1"],
     tags: ["社会保険料", "手取り", "年収の壁", "世代間格差"],
-    extraSources: [s("国民負担率の推移", "財務省", "2026-02-16")],
+    extraSources: [
+      s("負担率に関する資料", "財務省", "https://www.mof.go.jp/tax_policy/summary/condition/a04.htm"),
+      s("社会保障費用統計", "国立社会保障・人口問題研究所", "https://www.ipss.go.jp/site-ad/index_Japanese/security.html"),
+      s("保険料率", "全国健康保険協会（協会けんぽ）", "https://www.kyoukaikenpo.or.jp/about/business/insurance_rate/"),
+    ],
   },
   i9: {
     background: [
@@ -276,7 +314,10 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i2"],
     tags: ["国会", "答弁", "国会改革", "政治不信"],
-    extraSources: [s("国会業務に関する調査", "内閣人事局", "2026-05-20")],
+    extraSources: [
+      s("衆議院インターネット審議中継", "衆議院", "https://www.shugiintv.go.jp/"),
+      s("参議院", "参議院", "https://www.sangiin.go.jp/"),
+    ],
   },
   i10: {
     background: [
@@ -305,6 +346,9 @@ export const issueDetails: Record<string, DetailSeed> = {
     ],
     relatedIssueIds: ["i8", "i4"],
     tags: ["年金", "財政検証", "世代間格差", "老後"],
-    extraSources: [s("運用状況の報告", "年金積立金管理運用独立行政法人", "2026-11-01")],
+    extraSources: [
+      s("管理・運用状況", "年金積立金管理運用独立行政法人", "https://www.gpif.go.jp/operation/"),
+      s("いっしょに検証！公的年金", "厚生労働省", "https://www.mhlw.go.jp/nenkinkenshou/"),
+    ],
   },
 };

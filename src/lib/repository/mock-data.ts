@@ -54,8 +54,12 @@ function metricSeries(base: number, slope: number, seed: number): DailyMetrics {
   return m;
 }
 
-function src(title: string, publisher: string, publishedAt: string): Source {
-  return { title, publisher, url: "https://example.com/source", publishedAt };
+/**
+ * 出典。どれも実在する公的機関などのページ（2026-12-16 に開けることを確認）。
+ * publishedAt は、決まった公表日がある資料だけに入れる。統計や制度の案内など更新され続けるページは空にする
+ */
+export function src(title: string, publisher: string, url: string, publishedAt = ""): Source {
+  return { title, publisher, url, publishedAt };
 }
 
 type IssueBase = Omit<Issue, keyof IssueDetail | "attentionSeries" | "trend">;
@@ -70,8 +74,8 @@ const issueBases: IssueBase[] = [
       "食料品やエネルギー価格の上昇が続き、名目賃金の伸びが物価上昇に追いつかない状態が続いている。実質賃金のマイナスが家計消費に与える影響や、政府の物価対策の効果が議論されている。",
     categoryId: "economy",
     sources: [
-      src("毎月勤労統計調査", "厚生労働省", "2026-12-08"),
-      src("消費者物価指数（CPI）", "総務省統計局", "2026-11-21"),
+      src("毎月勤労統計調査", "厚生労働省", "https://www.mhlw.go.jp/toukei/list/30-1.html"),
+      src("消費者物価指数（CPI）", "総務省統計局", "https://www.stat.go.jp/data/cpi/index.html"),
     ],
     metrics: metricSeries(30, 5, 11),
     discussionCount: 2340,
@@ -87,8 +91,8 @@ const issueBases: IssueBase[] = [
       "防衛費の大幅増額に伴い、その財源を増税・国債・歳出改革のいずれで賄うかが国会で議論されている。所得税・法人税・たばこ税の扱いが主な論点。",
     categoryId: "politics",
     sources: [
-      src("令和9年度予算案の概要", "財務省", "2026-12-05"),
-      src("税制調査会 議事録", "内閣府", "2026-11-28"),
+      src("予算", "財務省", "https://www.mof.go.jp/policy/budget/budger_workflow/budget/index.html"),
+      src("税制調査会", "内閣府", "https://www.cao.go.jp/zei-cho/"),
     ],
     metrics: metricSeries(50, 1.2, 23),
     discussionCount: 1812,
@@ -103,7 +107,7 @@ const issueBases: IssueBase[] = [
     description:
       "生成AIの業務利用が広がり、事務職を中心に仕事の再編が進む。政府のリスキリング支援策の実効性や、AI導入に伴う雇用の在り方が問われている。",
     categoryId: "technology",
-    sources: [src("AI戦略会議 資料", "内閣府", "2026-12-01")],
+    sources: [src("AI戦略会議", "内閣府", "https://www8.cao.go.jp/cstp/ai/ai_senryaku/ai_senryaku.html")],
     metrics: metricSeries(45, 0.1, 37),
     discussionCount: 1106,
     createdAt: "2026-03-10",
@@ -117,7 +121,7 @@ const issueBases: IssueBase[] = [
     description:
       "医療保険料に上乗せする形で徴収される「子ども・子育て支援金」について、負担と給付のバランスや政策効果の検証方法が議論されている。",
     categoryId: "education",
-    sources: [src("こども未来戦略 加速化プラン", "こども家庭庁", "2026-11-30")],
+    sources: [src("こども未来戦略会議", "内閣官房", "https://www.cas.go.jp/jp/seisaku/kodomo_mirai/index.html")],
     metrics: metricSeries(48, -0.8, 41),
     discussionCount: 870,
     createdAt: "2026-01-20",
@@ -131,7 +135,7 @@ const issueBases: IssueBase[] = [
     description:
       "猛暑や寒波の際に電力需給が逼迫し、節電要請や電気料金の上昇が繰り返されている。再エネ・原発・火力の電源構成をめぐる議論が続く。",
     categoryId: "environment",
-    sources: [src("電力需給検証報告書", "資源エネルギー庁", "2026-11-25")],
+    sources: [src("エネルギー基本計画について", "資源エネルギー庁", "https://www.enecho.meti.go.jp/category/others/basic_plan/index.html")],
     metrics: metricSeries(30, 0.6, 53),
     discussionCount: 512,
     createdAt: "2026-04-02",
@@ -145,7 +149,13 @@ const issueBases: IssueBase[] = [
     description:
       "軽減税率制度の導入以来、イートインとテイクアウトの税率差が現場の混乱を生んでいる。制度の簡素化や一律減税を求める声もある。",
     categoryId: "economy",
-    sources: [src("消費税の軽減税率制度について", "国税庁", "2026-10-01")],
+    sources: [
+      src(
+        "消費税の軽減税率制度・適格請求書等保存方式（インボイス制度）",
+        "国税庁",
+        "https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/index.htm",
+      ),
+    ],
     metrics: metricSeries(25, 0.4, 61),
     discussionCount: 640,
     createdAt: "2026-05-11",
@@ -159,7 +169,7 @@ const issueBases: IssueBase[] = [
     description:
       "返礼品競争の過熱や、都市部自治体の税収流出が問題視されている。ポータルサイトのポイント付与禁止など制度見直しが続く。",
     categoryId: "economy",
-    sources: [src("ふるさと納税に関する現況調査", "総務省", "2026-08-01")],
+    sources: [src("ふるさと納税のしくみ", "総務省", "https://www.soumu.go.jp/main_sosiki/jichi_zeisei/czaisei/czaisei_seido/furusato/mechanism/")],
     metrics: metricSeries(20, 0.2, 71),
     discussionCount: 433,
     createdAt: "2026-06-01",
@@ -173,7 +183,7 @@ const issueBases: IssueBase[] = [
     description:
       "社会保険料率の上昇が続き、額面が増えても手取りが増えにくい構造が指摘されている。現役世代と高齢世代の負担の公平性が論点。",
     categoryId: "social-security",
-    sources: [src("社会保障の給付と負担の現状", "厚生労働省", "2026-11-10")],
+    sources: [src("社会保障全般", "厚生労働省", "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/hokabunya/shakaihoshou/index.html")],
     metrics: metricSeries(28, 0.5, 83),
     discussionCount: 978,
     createdAt: "2026-02-14",
@@ -187,7 +197,7 @@ const issueBases: IssueBase[] = [
     description:
       "答弁の読み上げや質問通告の遅れ、本会議中の居眠りなど、国会審議の質をめぐる批判が繰り返されている。",
     categoryId: "politics",
-    sources: [src("国会会議録検索システム", "国立国会図書館", "2026-11-26")],
+    sources: [src("国会会議録検索システム", "国立国会図書館", "https://kokkai.ndl.go.jp/")],
     metrics: metricSeries(22, 0.3, 97),
     discussionCount: 701,
     createdAt: "2026-03-01",
@@ -201,7 +211,13 @@ const issueBases: IssueBase[] = [
     description:
       "公的年金の財政検証の結果を受け、将来世代の給付水準や支給開始年齢の議論が再燃している。",
     categoryId: "social-security",
-    sources: [src("令和6年財政検証結果", "厚生労働省", "2024-07-03")],
+    sources: [
+      src(
+        "将来の公的年金の財政見通し（財政検証）",
+        "厚生労働省",
+        "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/nenkin/nenkin/zaisei-kensyo/index.html",
+      ),
+    ],
     metrics: metricSeries(26, 0.4, 101),
     discussionCount: 978,
     createdAt: "2026-01-05",
@@ -328,9 +344,8 @@ const typeLabels: Record<WorkType, string> = {
 export const works: Work[] = workSeeds.map(
   ([id, title, type, issueId, creatorId, publishedAt, likes, comments, sourceCount, flags]) => {
     const issue = issues.find((i) => i.id === issueId)!;
-    const sources = Array.from({ length: sourceCount }, (_, n) =>
-      issue.sources[n] ?? src(`関連報道 ${n + 1}`, "報道機関", publishedAt),
-    );
+    // 作品の出典は、その社会問題の出典から先頭の sourceCount 件（社会問題の出典の数が上限）
+    const sources = issue.sources.slice(0, sourceCount);
     return {
       id,
       title,

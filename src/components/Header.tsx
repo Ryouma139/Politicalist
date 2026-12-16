@@ -91,6 +91,7 @@ export async function Header() {
                   {pendingWorks > 0 && <span className="flag-badge">承認待ち {pendingWorks}</span>}
                 </Link>
               )}
+              {/* 投稿はクリエイターだけに出す（一般ユーザー・運営・ログインなしには出さない） */}
               {user.role === "creator" && (
                 <Link href="/submit" className="btn btn-primary">
                   作品を投稿
@@ -110,15 +111,12 @@ export async function Header() {
               <Link href="/signup" className="btn btn-ghost">
                 新規登録
               </Link>
-              <Link href="/submit" className="btn btn-primary">
-                作品を投稿
-              </Link>
             </>
           )}
         </div>
       </div>
       <div className="container">
-        <MainNav />
+        <MainNav showCreators={user?.role === "creator" || user?.role === "admin"} />
       </div>
     </header>
   );

@@ -10,15 +10,16 @@ const items = [
   { href: "/news", label: "ニュース" },
   { href: "/ranking", label: "ランキング" },
   { href: "/trends", label: "トレンド分析" },
-  { href: "/creators", label: "クリエイター" },
+  // クリエイターの一覧はクリエイターと運営だけが見られる（app/creators/page.tsx）
+  { href: "/creators", label: "クリエイター", creatorOnly: true },
   { href: "/debate", label: "議論" },
 ];
 
-export function MainNav() {
+export function MainNav({ showCreators = false }: { showCreators?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="main-nav" aria-label="メインナビゲーション">
-      {items.map((item) => {
+      {items.filter((item) => !item.creatorOnly || showCreators).map((item) => {
         const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
         return (
           <Link

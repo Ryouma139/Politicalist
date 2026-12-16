@@ -10,7 +10,8 @@ export default async function SourcesPage() {
   const issues = await getRepository().listIssues({ sort: "newest" });
   const rows = issues
     .flatMap((i) => i.sources.map((s) => ({ ...s, issue: i })))
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    // 公表日の新しい順。公表日のない資料（統計・制度の案内など）は後ろに
+    .sort((a, b) => (b.publishedAt || "0").localeCompare(a.publishedAt || "0"));
 
   return (
     <>
@@ -42,7 +43,7 @@ export default async function SourcesPage() {
                   <td className="hide-sm">
                     <Link href={`/issues/${r.issue.slug}`}>{r.issue.title}</Link>
                   </td>
-                  <td>{formatDate(r.publishedAt)}</td>
+                  <td>{r.publishedAt ? formatDate(r.publishedAt) : <span className="muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>

@@ -28,7 +28,12 @@ export default async function CreatorPage({ params }: Props) {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "ホーム", href: "/" }, { label: "クリエイター", href: "/creators" }, { label: creator.name }]}
+        crumbs={[
+          { label: "ホーム", href: "/" },
+          // 一覧はクリエイターと運営だけが見られるので、それ以外の人にはリンクにしない
+          { label: "クリエイター", href: user?.role === "creator" || user?.role === "admin" ? "/creators" : undefined },
+          { label: creator.name },
+        ]}
         title={creator.name}
         lead={creator.bio}
       >

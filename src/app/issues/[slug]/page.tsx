@@ -7,6 +7,7 @@ import { CitizenInterestSection } from "@/components/CitizenInterestSection";
 import { TrendChart } from "@/components/TrendChart";
 import { WorkCard } from "@/components/WorkCard";
 import { breakdown, TREND_RULES, weekOverWeek } from "@/lib/attention";
+import { getCurrentUser } from "@/lib/auth";
 import { categoryNames, formatDate, trendLabels } from "@/lib/format";
 import { getRepository } from "@/lib/repository";
 import type { Stance } from "@/lib/types";
@@ -44,9 +45,10 @@ export default async function IssueDetailPage({ params }: Props) {
   const issue = await repo.getIssueBySlug(slug);
   if (!issue) notFound();
 
-  const [works, allIssues] = await Promise.all([
+  const [works, allIssues, user] = await Promise.all([
     repo.searchWorks({ issueId: issue.id, perPage: 8 }),
     repo.listIssues({ sort: "attention" }),
+    getCurrentUser(),
   ]);
   const related = issue.relatedIssueIds
     .map((id) => allIssues.find((i) => i.id === id))
@@ -67,9 +69,11 @@ export default async function IssueDetailPage({ params }: Props) {
         title={issue.title}
         lead={issue.summary}
       >
-        <Link href={`/submit?issue=${issue.id}`} className="btn btn-primary">
-          この問題の作品を投稿
-        </Link>
+        {user?.role === "creator" && (
+          <Link href={`/submit?issue=${issue.id}`} className="btn btn-primary">
+            この問題の作品を投稿
+          </Link>
+        )}
       </PageHeader>
 
       <div className="container detail-grid">
@@ -339,7 +343,8 @@ export default async function IssueDetailPage({ params }: Props) {
                     {s.title}
                   </a>
                   <div className="muted small">
-                    {s.publisher} ・ {formatDate(s.publishedAt)}
+                    {s.publisher}
+                    {s.publishedAt && ` ・ ${formatDate(s.publishedAt)}`}
                   </div>
                 </li>
               ))}
