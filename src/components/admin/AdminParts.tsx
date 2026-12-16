@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getCurrentUser } from "@/lib/auth";
+import { getRepository } from "@/lib/repository";
 import { authorize } from "@/lib/permissions";
 import type { User } from "@/lib/types";
 
@@ -22,8 +24,19 @@ const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
   { id: "creators", label: "クリエイター", href: "/admin/creators" },
 ];
 
-/** 運営画面の上部のタブ。badges には件数を表示したいもの（承認待ちなど）を渡す */
-export function AdminNav({ current, badges = {} }: { current: AdminSection; badges?: Partial<Record<AdminSection, number>> }) {
+/**
+ * 承認待ち（運営の対応が必要なもの）の件数。タブとヘッダーの「運営管理」ボタンで使う。
+ * 1回の表示の中では結果を使い回す
+ */
+export const pendingCounts = cache(async (): Promise<Partial<Record<AdminSection, number>>> => {
+  const repo = getRepository();
+  const [works, news, apps] = await Promise.all([repo.countWorksByStatus(), repo.countNewsByStatus(), repo.countCreatorApplications()]);
+  return { works: works.pending, news: news.pending, creators: apps.pending };
+});
+
+/** 運営画面の上部のタブ。承認待ちがあるタブは、件数を出して赤っぽくする */
+export async function AdminNav({ current }: { current: AdminSection; badges?: Partial<Record<AdminSection, number>> }) {
+  const badges = await pendingCounts();
   return (
     <nav className="chip-bar" aria-label="運営メニュー">
       <div className="container">
@@ -32,7 +45,8 @@ export function AdminNav({ current, badges = {} }: { current: AdminSection; badg
           <Link
             key={s.id}
             href={s.href}
-            className={`chip${s.id === current ? " active" : ""}`}
+            // 承認待ちなど対応が必要なものがあるタブは赤っぽくする（開いているタブでも）
+            className={`chip${s.id === current ? " active" : ""}${badges[s.id] ? " attention" : ""}`}
             aria-current={s.id === current ? "page" : undefined}
           >
             {s.label}

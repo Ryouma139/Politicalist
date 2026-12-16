@@ -72,10 +72,8 @@ export default async function AdminNewsPage({ searchParams }: Props) {
   const page = Math.max(1, Number(sp.page) || 1);
 
   const repo = getRepository();
-  const [counts, workCounts, appCounts, result, feeds, issues] = await Promise.all([
+  const [counts, result, feeds, issues] = await Promise.all([
     repo.countNewsByStatus(),
-    repo.countWorksByStatus(),
-    repo.countCreatorApplications(),
     repo.listNewsForAdmin({ status, page }),
     repo.listNewsFeeds(),
     repo.listIssues({ sort: "newest" }),
@@ -102,7 +100,7 @@ export default async function AdminNewsPage({ searchParams }: Props) {
           </button>
         </form>
       </PageHeader>
-      <AdminNav current="news" badges={{ works: workCounts.pending, news: counts.pending, creators: appCounts.pending }} />
+      <AdminNav current="news" />
       <div className="container" style={{ marginTop: 24 }}>
         <AdminNotice msg={sp.msg} />
         <p className="muted small" style={{ marginBottom: 12 }}>

@@ -6,6 +6,7 @@ import { permissionStatus } from "@/lib/creator-permission";
 import { getRepository } from "@/lib/repository";
 import { formatLongDate } from "@/lib/format";
 import { operationStatus } from "@/lib/operation";
+import { pendingCounts } from "./admin/AdminParts";
 import { HeaderSearch } from "./HeaderSearch";
 import { MainNav } from "./MainNav";
 
@@ -30,7 +31,9 @@ export async function Header() {
   const { user, creator } = await getCurrentAccount();
   const needsReview = creator ? !permissionStatus(creator.permission).canPost : false;
   const op = operationStatus(await getRepository().getCumulativeLikes());
-  const pendingWorks = user?.role === "admin" ? (await getRepository().countWorksByStatus()).pending : 0;
+  // 運営には、承認待ち（作品・ニュース・クリエイター登録の申請）の合計を出す
+  const pendingTotal =
+    user?.role === "admin" ? Object.values(await pendingCounts()).reduce((sum, n) => sum + (n ?? 0), 0) : 0;
   let paymentRequired = false;
   if (creator) {
     const repo = getRepository();
@@ -86,9 +89,9 @@ export async function Header() {
                 {paymentRequired && <span className="flag-badge">要支払い</span>}
               </Link>
               {user.role === "admin" && (
-                <Link href="/admin" className="btn btn-outline">
+                <Link href="/admin" className={`btn btn-outline${pendingTotal > 0 ? " btn-attention" : ""}`}>
                   運営管理
-                  {pendingWorks > 0 && <span className="flag-badge">承認待ち {pendingWorks}</span>}
+                  {pendingTotal > 0 && <span className="flag-badge">承認待ち {pendingTotal}</span>}
                 </Link>
               )}
               {/* 投稿はクリエイターだけに出す（一般ユーザー・運営・ログインなしには出さない） */}

@@ -34,22 +34,11 @@ export default async function AdminPollsPage({ searchParams }: Props) {
   await requireAdmin("/admin/polls");
   const sp = await searchParams;
   const repo = getRepository();
-  const [
-    polls,
-    candidates,
-    usedCandidates,
-    issues,
-    workCounts,
-    newsCounts,
-    appCounts,
-  ] = await Promise.all([
+  const [polls, candidates, usedCandidates, issues] = await Promise.all([
     repo.listPolls(),
     repo.listPollCandidates(),
     repo.listPollCandidates({ used: true, limit: 5 }),
     repo.listIssues({ sort: "attention" }),
-    repo.countWorksByStatus(),
-    repo.countNewsByStatus(),
-    repo.countCreatorApplications(),
   ]);
   const issueTitle = new Map(issues.map((i) => [i.id, i.title]));
   const groups = ORDER.map((s) => ({
@@ -81,14 +70,7 @@ export default async function AdminPollsPage({ searchParams }: Props) {
           </button>
         </form>
       </PageHeader>
-      <AdminNav
-        current="polls"
-        badges={{
-          works: workCounts.pending,
-          news: newsCounts.pending,
-          creators: appCounts.pending,
-        }}
-      />
+      <AdminNav current="polls" />
       <div className="container detail-grid" style={{ marginTop: 24 }}>
         <div>
           <AdminNotice msg={sp.msg} />

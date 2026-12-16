@@ -59,7 +59,7 @@ export default async function AdminOverviewPage() {
         title="運営管理"
         lead="投稿された作品はすべて承認待ちになり、運営が承認すると作品DBに公開されます。"
       />
-      <AdminNav current="overview" badges={{ works: works.pending, news: news.pending, creators: apps.pending }} />
+      <AdminNav current="overview" />
       <div className="container" style={{ marginTop: 24 }}>
         <div className="admin-stats">
           {stats.map((s) => (

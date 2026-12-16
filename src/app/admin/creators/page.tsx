@@ -64,9 +64,8 @@ export default async function AdminCreatorsPage({ searchParams }: Props) {
 
   const repo = getRepository();
   const month = monthKey(new Date());
-  const [creators, workCounts, appCounts, apps] = await Promise.all([
+  const [creators, appCounts, apps] = await Promise.all([
     repo.listCreators(),
-    repo.countWorksByStatus(),
     repo.countCreatorApplications(),
     repo.listCreatorApplications({ status: appStatus, perPage: 50 }),
   ]);
@@ -89,7 +88,7 @@ export default async function AdminCreatorsPage({ searchParams }: Props) {
         title="クリエイター"
         lead={`審査中の申請 ${appCounts.pending} 件 ・ 要再確認のフラグ ${flagged} 件 ・ 確認間隔 ${REVIEW_INTERVAL_DAYS}日 ・ 課金状況は${monthLabel(month)}分`}
       />
-      <AdminNav current="creators" badges={{ works: workCounts.pending, creators: appCounts.pending }} />
+      <AdminNav current="creators" />
       <div className="container" style={{ marginTop: 24 }}>
         <AdminNotice msg={sp.msg} />
         <section className="card issue-table-card" id="applications" style={{ marginBottom: 24 }}>

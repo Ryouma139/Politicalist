@@ -60,9 +60,8 @@ export default async function AdminWorksPage({ searchParams }: Props) {
   const page = Math.max(1, Number(sp.page) || 1);
 
   const repo = getRepository();
-  const [counts, appCounts, result] = await Promise.all([
+  const [counts, result] = await Promise.all([
     repo.countWorksByStatus(),
-    repo.countCreatorApplications(),
     repo.listWorksForAdmin({ status, q, page, perPage: 20 }),
   ]);
   const back = hrefFor({ status, q, page: result.page });
@@ -74,7 +73,7 @@ export default async function AdminWorksPage({ searchParams }: Props) {
         title="作品の管理"
         lead="投稿はすべて承認待ちから始まります。承認すると作品DBに公開され、掲載日は承認した日になります。"
       />
-      <AdminNav current="works" badges={{ works: counts.pending, creators: appCounts.pending }} />
+      <AdminNav current="works" />
       <div className="container" style={{ marginTop: 24 }}>
         <AdminNotice msg={sp.msg} />
         <StatusTabs
