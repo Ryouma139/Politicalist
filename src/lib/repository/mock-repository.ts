@@ -799,8 +799,11 @@ export class MockRepository implements Repository {
     return this.toAdminComment(c);
   }
 
-  async listModerationActions(opts: { limit?: number; targetId?: string } = {}) {
-    return this.moderationLog.filter((a) => !opts.targetId || a.targetId === opts.targetId).slice(0, opts.limit ?? 50);
+  async listModerationActions(opts: { limit?: number; targetId?: string; since?: string } = {}) {
+    return this.moderationLog
+      .filter((a) => !opts.targetId || a.targetId === opts.targetId)
+      .filter((a) => !opts.since || a.createdAt >= opts.since)
+      .slice(0, opts.limit ?? 50);
   }
 
   // ---- ニュースの取り込みと運営の確認 ----
@@ -913,8 +916,8 @@ export class MockRepository implements Repository {
     });
   }
 
-  async listSystemEvents(opts: { limit?: number } = {}) {
-    return [...this.systemEvents].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 50);
+  async listSystemEvents(opts: { limit?: number; since?: string } = {}) {
+    return [...this.systemEvents].filter((e) => !opts.since || e.createdAt >= opts.since!).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 50);
   }
 
   async recordSystemEvent(e: { kind: SystemEventKind; status: "success" | "failure"; source: SystemEventSource; summary?: Record<string, string | number>; message?: string }) {

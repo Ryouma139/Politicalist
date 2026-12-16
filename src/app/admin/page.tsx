@@ -12,27 +12,33 @@ import type { ModerationAction } from "@/lib/types";
 
 export const metadata: Metadata = { title: "運営管理" };
 
+/** 「最近の操作」に出す期間（日）。記録そのものは DB に残す */
+const RECENT_DAYS = 14;
+/** 1画面に出す行の上限（2週間で操作がとても多かったとき用） */
+const RECENT_MAX_ROWS = 300;
+
 export default async function AdminOverviewPage() {
   await requireAdmin("/admin");
   const repo = getRepository();
+  const since = new Date(Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const [works, comments, news, apps, creators, log, systemEvents, candidates] = await Promise.all([
     repo.countWorksByStatus(),
     repo.countCommentsByStatus(),
     repo.countNewsByStatus(),
     repo.countCreatorApplications(),
     repo.listCreators(),
-    repo.listModerationActions({ limit: 20 }),
-    repo.listSystemEvents({ limit: 100 }),
+    repo.listModerationActions({ since, limit: RECENT_MAX_ROWS }),
+    // ニュースの取り込みは取得元ごとに1行あるので、多めに読んでから1回の取得にまとめる
+    repo.listSystemEvents({ since, limit: RECENT_MAX_ROWS * 5 }),
     repo.listPollCandidates(),
   ]);
   // 運営の操作と自動処理を、日時の新しい順に混ぜて出す
   type Row = { at: string; op: ModerationAction; sys?: never } | { at: string; sys: ReturnType<typeof toActivities>[number]; op?: never };
-  const rows: Row[] = [
+  const allRows: Row[] = [
     ...log.map((op) => ({ at: op.createdAt, op })),
     ...toActivities(systemEvents).map((sys) => ({ at: sys.createdAt, sys })),
-  ]
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 30);
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const rows = allRows.slice(0, RECENT_MAX_ROWS);
   const flagged = creators.filter((c) => !permissionStatus(c.permission).canPost).length;
 
   const stats = [
@@ -67,10 +73,11 @@ export default async function AdminOverviewPage() {
         <section className="card issue-table-card">
           <div className="section-head" style={{ padding: "16px 20px 0" }}>
             <h2>最近の操作</h2>
+            <span className="muted small">直近{RECENT_DAYS}日間・{rows.length}件（それより前の記録も DB には残っています）</span>
           </div>
           {rows.length === 0 ? (
             <p className="muted small" style={{ padding: "12px 20px 20px" }}>
-              まだ操作の記録はありません。
+              直近{RECENT_DAYS}日間の操作の記録はありません。
             </p>
           ) : (
             <table className="data-table admin-table">

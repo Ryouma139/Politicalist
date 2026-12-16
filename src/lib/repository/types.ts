@@ -218,7 +218,8 @@ export interface Repository {
   countCommentsByStatus(): Promise<Record<CommentStatus, number>>;
   moderateComment(commentId: string, action: CommentModeration, actorUserId: string, reason?: string): Promise<AdminComment>;
   /** 運営の操作履歴（新しい順） */
-  listModerationActions(opts?: { limit?: number; targetId?: string }): Promise<ModerationAction[]>;
+  /** since（ISO 日時）を渡すと、それより後の記録だけ */
+  listModerationActions(opts?: { limit?: number; targetId?: string; since?: string }): Promise<ModerationAction[]>;
 
   // ---- ニュースの取り込みと運営の確認（docs/news.md。権限判定は呼び出し側） ----
   /** 状態ごとのニュース（新しい順） */
@@ -239,7 +240,7 @@ export interface Repository {
   /**
    * 自動処理の記録（新しい順）。DB 版は system_events に加えて、pg_cron が失敗した実行（cron.job_run_details）も返す
    */
-  listSystemEvents(opts?: { limit?: number }): Promise<SystemEvent[]>;
+  listSystemEvents(opts?: { limit?: number; since?: string }): Promise<SystemEvent[]>;
   /** 関数の外で起きたこと（RSS が読めなかったなど）を記録する */
   recordSystemEvent(event: {
     kind: SystemEventKind;

@@ -1453,7 +1453,7 @@ export class PostgresRepository implements Repository {
     });
   }
 
-  async listModerationActions(opts: { limit?: number; targetId?: string } = {}): Promise<ModerationAction[]> {
+  async listModerationActions(opts: { limit?: number; targetId?: string; since?: string } = {}): Promise<ModerationAction[]> {
     const { sql } = this;
     if (opts.targetId && !isUuid(opts.targetId)) return [];
     const rows = await sql<{
@@ -1475,7 +1475,9 @@ export class PostgresRepository implements Repository {
       left join works w on m.target_type = 'work' and w.id = m.target_id
       left join comments c on m.target_type = 'comment' and c.id = m.target_id
       left join users u on u.id = m.actor_user_id
-      ${opts.targetId ? sql`where m.target_id = ${opts.targetId}` : sql``}
+      where true
+        ${opts.targetId ? sql`and m.target_id = ${opts.targetId}` : sql``}
+        ${opts.since ? sql`and m.created_at >= ${opts.since}::timestamptz` : sql``}
       order by m.created_at desc
       limit ${opts.limit ?? 50}
     `;
@@ -1567,7 +1569,7 @@ export class PostgresRepository implements Repository {
 
   // ---- 自動処理の記録 ----
 
-  async listSystemEvents(opts: { limit?: number } = {}): Promise<SystemEvent[]> {
+  async listSystemEvents(opts: { limit?: number; since?: string } = {}): Promise<SystemEvent[]> {
     const { sql } = this;
     const limit = opts.limit ?? 50;
     const rows = await sql<{
@@ -1580,6 +1582,7 @@ export class PostgresRepository implements Repository {
       created_at: Date;
     }[]>`
       select id, kind, status, source, summary, message, created_at from system_events
+      ${opts.since ? sql`where created_at >= ${opts.since}::timestamptz` : sql``}
       order by created_at desc limit ${limit}
     `;
     const events: SystemEvent[] = rows.map((r) => ({
@@ -1600,6 +1603,7 @@ export class PostgresRepository implements Repository {
         select d.runid::text as runid, j.jobname, d.return_message, d.start_time
         from cron.job_run_details d left join cron.job j on j.jobid = d.jobid
         where d.status = 'failed'
+          ${opts.since ? sql`and d.start_time >= ${opts.since}::timestamptz` : sql``}
         order by d.start_time desc limit ${limit}
       `;
       const cronKinds: Record<string, SystemEventKind> = { "purge-deleted-content": "purge", "schedule-next-poll": "poll_schedule" };
