@@ -4,3 +4,6 @@ out
 next-env.d.ts
 *.tsbuildinfo
 .env*.local
+
+# DB の値を消す前に保存したもの（個人を含む ID が入るので、リポジトリに入れない）
+/backups/

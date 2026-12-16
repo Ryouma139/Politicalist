@@ -24,7 +24,8 @@ export function TrendChart({
   const padL = showAxis ? 32 : 0;
   const padB = showAxis ? 20 : 0;
   const data = smooth(values);
-  const max = Math.max(...data) * 1.1;
+  // データがすべて0（集計を始めたばかり・数値を消した直後）のときは、0で割らないよう縦軸の上限を1にする
+  const max = Math.max(...data) * 1.1 || 1;
   const x = (i: number) => padL + (i / (data.length - 1)) * (width - padL);
   const y = (v: number) => (1 - v / max) * (height - padB - 4) + 4;
   const line = data.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
