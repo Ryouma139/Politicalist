@@ -27,6 +27,9 @@ import type {
   NewsStatus,
   Paginated,
   Poll,
+  SystemEvent,
+  SystemEventKind,
+  SystemEventSource,
   User,
   Work,
   WorkModeration,
@@ -199,5 +202,19 @@ export interface Repository {
    * ニュースを登録する（DB 版は ingest_news()）。社会問題のタグで結び付け、当てはまらないものと
    * すでにある URL は登録しない。登録したものは確認待ち
    */
-  ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult>;
+  ingestNews(items: IngestNewsItem[], feedUrl?: string, source?: SystemEventSource): Promise<IngestResult>;
+
+  // ---- 自動処理の記録（運営画面の「最近の操作」） ----
+  /**
+   * 自動処理の記録（新しい順）。DB 版は system_events に加えて、pg_cron が失敗した実行（cron.job_run_details）も返す
+   */
+  listSystemEvents(opts?: { limit?: number }): Promise<SystemEvent[]>;
+  /** 関数の外で起きたこと（RSS が読めなかったなど）を記録する */
+  recordSystemEvent(event: {
+    kind: SystemEventKind;
+    status: "success" | "failure";
+    source: SystemEventSource;
+    summary?: Record<string, string | number>;
+    message?: string;
+  }): Promise<void>;
 }

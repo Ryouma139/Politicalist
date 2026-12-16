@@ -145,6 +145,24 @@ export interface Creator {
   permission: CreatorPermission;
 }
 
+// ---- 自動処理の記録（運営画面の「最近の操作」。docs/moderation.md） ----
+
+/** purge: 削除済みの完全削除 / news_ingest: ニュースの取り込み */
+export type SystemEventKind = "purge" | "news_ingest";
+/** 誰が動かしたか。pg_cron / github_actions / admin（運営画面）/ manual（手で実行）/ api */
+export type SystemEventSource = "pg_cron" | "github_actions" | "admin" | "manual" | "api";
+
+export interface SystemEvent {
+  id: string;
+  kind: SystemEventKind;
+  status: "success" | "failure";
+  source: string | null;
+  /** 件数など。purge: works・comments・sources / news_ingest: feed・inserted・duplicates・unmatched・invalid */
+  summary: Record<string, string | number>;
+  message: string | null;
+  createdAt: string;
+}
+
 // ---- クリエイター登録の申請（docs/access-and-billing.md 5章） ----
 
 /** pending: 審査中 / approved: 承認（クリエイターになった） / rejected: 却下 */

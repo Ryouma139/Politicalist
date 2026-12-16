@@ -63,6 +63,21 @@ export function formatDate(iso: string): string {
   return `${get("year")}.${get("month")}.${get("day")}`;
 }
 
+/** 日時 "2026.12.16 03:15"（日本時間） */
+export function formatDateTime(iso: string): string {
+  const parts = new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}.${get("month")}.${get("day")} ${get("hour")}:${get("minute")}`;
+}
+
 /** トップバー用 "2026年12月12日（土）" */
 export function formatLongDate(d: Date): string {
   return new Intl.DateTimeFormat("ja-JP", {

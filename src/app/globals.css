@@ -451,6 +451,8 @@ details[open] > .filter-more { display: none; }
 .reconfirm-form .check-row { align-items: flex-start; }
 .reconfirm-form .check-row input { margin-top: 3px; }
 .admin-table td { vertical-align: top; }
+/* 自動処理が失敗した行（運営画面の「最近の操作」） */
+.admin-table tr.row-failed td { background: #fdf1f0; }
 .op-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 
 

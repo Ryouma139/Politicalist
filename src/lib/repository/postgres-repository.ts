@@ -47,6 +47,9 @@ import type {
   Paginated,
   Poll,
   Source,
+  SystemEvent,
+  SystemEventKind,
+  SystemEventSource,
   User,
   Work,
   WorkModeration,
@@ -1427,7 +1430,7 @@ export class PostgresRepository implements Repository {
     return toFeed(r);
   }
 
-  async ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult> {
+  async ingestNews(items: IngestNewsItem[], feedUrl?: string, source: SystemEventSource = "api"): Promise<IngestResult> {
     // 外部の取得処理と同じ関数（ingest_news）を使う。結び付けのルールを1か所にするため
     const payload = items.map((it) => ({
       title: it.title,
@@ -1437,8 +1440,73 @@ export class PostgresRepository implements Repository {
       publisher: it.publisher ?? null,
     }));
     const [r] = await this.sql<IngestResult[]>`
-      select inserted, duplicates, unmatched, invalid from ingest_news(${this.sql.json(payload)}, ${feedUrl ?? null})
+      select inserted, duplicates, unmatched, invalid from ingest_news(${this.sql.json(payload)}, ${feedUrl ?? null}, ${source})
     `;
     return r;
+  }
+
+  // ---- 自動処理の記録 ----
+
+  async listSystemEvents(opts: { limit?: number } = {}): Promise<SystemEvent[]> {
+    const { sql } = this;
+    const limit = opts.limit ?? 50;
+    const rows = await sql<{
+      id: string;
+      kind: SystemEventKind;
+      status: SystemEvent["status"];
+      source: string | null;
+      summary: Record<string, string | number>;
+      message: string | null;
+      created_at: Date;
+    }[]>`
+      select id, kind, status, source, summary, message, created_at from system_events
+      order by created_at desc limit ${limit}
+    `;
+    const events: SystemEvent[] = rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      status: r.status,
+      source: r.source,
+      summary: r.summary ?? {},
+      message: r.message,
+      createdAt: iso(r.created_at),
+    }));
+
+    // pg_cron が関数を動かせなかった・関数がエラーで止まった実行。関数の中で書いた記録は取り消されるため、
+    // pg_cron の実行履歴から読む。pg_cron のない DB（手元の検証用など）では読まない
+    const [{ has_cron }] = await sql<{ has_cron: boolean }[]>`select to_regclass('cron.job_run_details') is not null as has_cron`;
+    if (has_cron) {
+      const failed = await sql<{ runid: string; jobname: string | null; return_message: string | null; start_time: Date }[]>`
+        select d.runid::text as runid, j.jobname, d.return_message, d.start_time
+        from cron.job_run_details d left join cron.job j on j.jobid = d.jobid
+        where d.status = 'failed'
+        order by d.start_time desc limit ${limit}
+      `;
+      for (const f of failed) {
+        if (f.jobname !== "purge-deleted-content") continue;
+        events.push({
+          id: `cron-${f.runid}`,
+          kind: "purge",
+          status: "failure",
+          source: "pg_cron",
+          summary: {},
+          message: f.return_message,
+          createdAt: iso(f.start_time),
+        });
+      }
+    }
+    return events.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+  }
+
+  async recordSystemEvent(e: {
+    kind: SystemEventKind;
+    status: "success" | "failure";
+    source: SystemEventSource;
+    summary?: Record<string, string | number>;
+    message?: string;
+  }): Promise<void> {
+    await this.sql`
+      select record_system_event(${e.kind}, ${e.status}, ${e.source}, ${this.sql.json(e.summary ?? {})}, ${e.message ?? null})
+    `;
   }
 }

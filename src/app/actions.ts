@@ -400,6 +400,7 @@ export async function adminFetchNewsNow(formData: FormData) {
         const r = await repo.ingestNews(
           items.map((it) => ({ ...it, publisher: f.publisher })),
           f.url,
+          "admin",
         );
         total.inserted += r.inserted;
         total.duplicates += r.duplicates;
@@ -407,6 +408,16 @@ export async function adminFetchNewsNow(formData: FormData) {
       } catch (e) {
         console.warn(`[news] ${f.name} を取得できませんでした`, e);
         total.failed += 1;
+        // 運営画面の「最近の操作」に失敗を残す（記録できなくても取得の結果は返す）
+        await repo
+          .recordSystemEvent({
+            kind: "news_ingest",
+            status: "failure",
+            source: "admin",
+            summary: { feed: f.name },
+            message: e instanceof Error ? e.message : String(e),
+          })
+          .catch(() => {});
       }
     }),
   );

@@ -16,6 +16,7 @@
 | [supabase/migrations/20261216000000_news.sql](../supabase/migrations/20261216000000_news.sql) | ニュースの取り込み（`news_feeds`、`news_items` の列の追加、`ingest_news()`。[news.md](news.md)） |
 | [supabase/migrations/20261217000000_page_views.sql](../supabase/migrations/20261217000000_page_views.sql) | 閲覧数（`work_daily_views`、`record_page_view()`。[3.9章](#39-注目度)） |
 | [supabase/migrations/20261218000000_creator_applications.sql](../supabase/migrations/20261218000000_creator_applications.sql) | クリエイター登録の申請（`creator_applications`、作成権限の操作に `register` を追加。[3.5章](#35-作成権限)） |
+| [supabase/migrations/20261219000000_system_events.sql](../supabase/migrations/20261219000000_system_events.sql) | 自動処理の記録（`system_events`、`record_system_event()`。完全削除とニュースの取り込みの関数が記録を書くように置き換える。[3.11章](#311-サイト全体)） |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -120,7 +121,7 @@ PostgreSQL 上で 38 項目の確認を行い、すべて通っています。
 | 課金 | `submissions` `billing_payments` | 月間投稿数の記録と支払い |
 | 注目度 | `issue_daily_metrics` `work_daily_views` | 社会問題ごとの日次集計、作品ごとの日ごとの閲覧数 |
 | 掲載 | `features` `news_items` `news_item_works` | 特集・ニュース |
-| サイト全体 | `site_counters` | いいねの累計（稼働期間の判定） |
+| サイト全体 | `site_counters` `system_events` | いいねの累計（稼働期間の判定）、自動処理の記録 |
 
 ```mermaid
 erDiagram
@@ -521,6 +522,22 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 | `key` | text PK | `cumulative_likes` |
 | `value` | bigint | いいねの累計 |
 | `updated_at` | timestamptz | |
+
+**`system_events`** 自動処理の記録（追記のみ。運営画面の「最近の操作」に出す。[moderation.md](moderation.md) の概要）
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `id` | uuid PK | |
+| `kind` | text | `purge`（削除済みの完全削除）・`news_ingest`（ニュースの取り込み） |
+| `status` | text | `success`・`failure` |
+| `source` | text | 誰が動かしたか：`pg_cron`・`github_actions`・`admin`（運営画面）・`manual`（手で実行）・`api` |
+| `summary` | jsonb | 件数など。`purge` は works・comments・sources、`news_ingest` は feed・inserted・duplicates・unmatched・invalid |
+| `message` | text | 失敗の理由など（1000文字まで） |
+| `created_at` | timestamptz | |
+
+- **書く場所**：`purge_deleted_content()` と `ingest_news()` が、処理の最後に1行書く（引数 `source` で誰が動かしたかを受け取る。pg_cron の予約はそのまま）。
+- **失敗**：関数がエラーで止まると、関数の中で書いた記録も取り消される。そのため、pg_cron の失敗は `cron.job_run_details` をアプリが読み、RSS が読めなかったなど関数の外の失敗は、取得する側が `record_system_event()` で書く。
+- **権限**：3つの関数とも、公開キー・ログインユーザーからは実行できない（`record_system_event()` と `ingest_news()` は service_role だけ）。
 
 - **加算のタイミング**：新しい（ユーザー, 作品）の組み合わせでいいねされたときに、`likes` の挿入と同じトランザクションで +1 する。
 - **別に持つ理由**：ユーザーの退会などで `likes` の行が消えても、累計が減らないようにするため（稼働期間の判定に使う）。

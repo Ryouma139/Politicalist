@@ -3,23 +3,34 @@ import Link from "next/link";
 import { AdminNav, requireAdmin } from "@/components/admin/AdminParts";
 import { PageHeader } from "@/components/Breadcrumb";
 import { permissionStatus } from "@/lib/creator-permission";
-import { formatDate } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { actionLabels } from "@/lib/moderation";
 import { getRepository } from "@/lib/repository";
+import { systemEventLabels, toActivities } from "@/lib/system-events";
+import type { ModerationAction } from "@/lib/types";
 
 export const metadata: Metadata = { title: "運営管理" };
 
 export default async function AdminOverviewPage() {
   await requireAdmin("/admin");
   const repo = getRepository();
-  const [works, comments, news, apps, creators, log] = await Promise.all([
+  const [works, comments, news, apps, creators, log, systemEvents] = await Promise.all([
     repo.countWorksByStatus(),
     repo.countCommentsByStatus(),
     repo.countNewsByStatus(),
     repo.countCreatorApplications(),
     repo.listCreators(),
     repo.listModerationActions({ limit: 20 }),
+    repo.listSystemEvents({ limit: 100 }),
   ]);
+  // 運営の操作と自動処理を、日時の新しい順に混ぜて出す
+  type Row = { at: string; op: ModerationAction; sys?: never } | { at: string; sys: ReturnType<typeof toActivities>[number]; op?: never };
+  const rows: Row[] = [
+    ...log.map((op) => ({ at: op.createdAt, op })),
+    ...toActivities(systemEvents).map((sys) => ({ at: sys.createdAt, sys })),
+  ]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 30);
   const flagged = creators.filter((c) => !permissionStatus(c.permission).canPost).length;
 
   const stats = [
@@ -54,7 +65,7 @@ export default async function AdminOverviewPage() {
           <div className="section-head" style={{ padding: "16px 20px 0" }}>
             <h2>最近の操作</h2>
           </div>
-          {log.length === 0 ? (
+          {rows.length === 0 ? (
             <p className="muted small" style={{ padding: "12px 20px 20px" }}>
               まだ操作の記録はありません。
             </p>
@@ -65,28 +76,42 @@ export default async function AdminOverviewPage() {
                   <th>日時</th>
                   <th>対象</th>
                   <th>操作</th>
-                  <th>理由</th>
+                  <th>理由・結果</th>
                   <th>担当</th>
                 </tr>
               </thead>
               <tbody>
-                {log.map((a) => (
-                  <tr key={a.id}>
-                    <td className="small">{formatDate(a.createdAt)}</td>
-                    <td>
-                      <span className="muted small">{a.targetType === "work" ? "作品" : "コメント"}</span>
-                      <br />
-                      {a.targetType === "work" ? (
-                        <Link href={`/works/${a.targetId}`}>{a.targetLabel}</Link>
-                      ) : (
-                        a.targetLabel
-                      )}
-                    </td>
-                    <td className="small">{actionLabels[a.action]}</td>
-                    <td className="small">{a.reason ?? "—"}</td>
-                    <td className="small">{a.actorName ?? "—"}</td>
-                  </tr>
-                ))}
+                {rows.map(({ op: a, sys: s }) =>
+                  a ? (
+                    <tr key={a.id}>
+                      <td className="small">{formatDateTime(a.createdAt)}</td>
+                      <td>
+                        <span className="muted small">{a.targetType === "work" ? "作品" : "コメント"}</span>
+                        <br />
+                        {a.targetType === "work" ? (
+                          <Link href={`/works/${a.targetId}`}>{a.targetLabel}</Link>
+                        ) : (
+                          a.targetLabel
+                        )}
+                      </td>
+                      <td className="small">{actionLabels[a.action]}</td>
+                      <td className="small">{a.reason ?? "—"}</td>
+                      <td className="small">{a.actorName ?? "—"}</td>
+                    </tr>
+                  ) : (
+                    <tr key={s!.id} className={s!.failed ? "row-failed" : undefined}>
+                      <td className="small">{formatDateTime(s!.createdAt)}</td>
+                      <td>
+                        <span className="muted small">自動処理</span>
+                        <br />
+                        {s!.kind === "news_ingest" ? <Link href="/admin/news">{systemEventLabels[s!.kind]}</Link> : systemEventLabels[s!.kind]}
+                      </td>
+                      <td className="small">{s!.failed ? <span className="trend-surging">失敗</span> : "完了"}</td>
+                      <td className="small">{s!.detail}</td>
+                      <td className="small">{s!.by}</td>
+                    </tr>
+                  ),
+                )}
               </tbody>
             </table>
           )}

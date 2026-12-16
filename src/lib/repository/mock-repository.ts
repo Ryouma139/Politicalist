@@ -25,6 +25,9 @@ import type {
   NewWorkInput,
   Paginated,
   Poll,
+  SystemEvent,
+  SystemEventKind,
+  SystemEventSource,
   Work,
   WorkModeration,
   WorkQuery,
@@ -82,6 +85,8 @@ export class MockRepository implements Repository {
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
   private applications: CreatorApplication[] = [];
+  /** 自動処理の記録（DB 版の system_events） */
+  private systemEvents: SystemEvent[] = [];
   /** 起動してから数えた社会問題の閲覧数（サンプルの日次データとは別に足す） */
   private issueViews = new Map<string, number>();
   private news: StoredNews[] = data.news.map((n) => ({
@@ -114,15 +119,21 @@ export class MockRepository implements Repository {
   private purgeExpired() {
     const limit = Date.now() - PURGE_AFTER_DAYS * DAY;
     const expired = (d?: string) => !!d && new Date(d).getTime() < limit;
+    let works = 0;
     for (let i = data.works.length - 1; i >= 0; i--) {
       const w = data.works[i];
       if (w.status === "deleted" && expired(w.deletedAt)) {
         this.comments = this.comments.filter((c) => c.workId !== w.id);
         for (const s of this.submissions) if (s.workId === w.id) s.workId = null;
         data.works.splice(i, 1);
+        works += 1;
       }
     }
+    const before = this.comments.length;
     this.comments = this.comments.filter((c) => !(c.status === "deleted" && expired(c.deletedAt)));
+    // モック版は一覧を開くたびに消すので、消したものがあったときだけ記録する（DB 版は毎日の実行ごとに記録）
+    const comments = before - this.comments.length;
+    if (works > 0 || comments > 0) this.pushEvent({ kind: "purge", status: "success", source: "manual", summary: { works, comments, sources: 0 } });
   }
   private submissions = [...data.submissions];
   /** 支払い済み `${creatorId}:${month}:${ruleId}`。決済が未実装のため常に空 */
@@ -742,7 +753,7 @@ export class MockRepository implements Repository {
     return f;
   }
 
-  async ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult> {
+  async ingestNews(items: IngestNewsItem[], feedUrl?: string, source: SystemEventSource = "api"): Promise<IngestResult> {
     const feed = feedUrl ? this.feeds.find((f) => f.url === feedUrl) : undefined;
     const targets = data.issues.map((i) => ({ id: i.id, tags: i.tags, updatedAt: i.updatedAt }));
     const result: IngestResult = { inserted: 0, duplicates: 0, unmatched: 0, invalid: 0 };
@@ -781,6 +792,29 @@ export class MockRepository implements Repository {
       feed.lastFetchedAt = new Date().toISOString();
       feed.lastResult = { ...result };
     }
+    this.pushEvent({ kind: "news_ingest", status: "success", source, summary: { feed: feed?.name ?? feedUrl ?? "", ...result } });
     return result;
+  }
+
+  // ---- 自動処理の記録 ----
+
+  private pushEvent(e: { kind: SystemEventKind; status: "success" | "failure"; source: SystemEventSource; summary?: Record<string, string | number>; message?: string }) {
+    this.systemEvents.push({
+      id: this.nextId("ev"),
+      kind: e.kind,
+      status: e.status,
+      source: e.source,
+      summary: e.summary ?? {},
+      message: e.message ?? null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  async listSystemEvents(opts: { limit?: number } = {}) {
+    return [...this.systemEvents].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 50);
+  }
+
+  async recordSystemEvent(e: { kind: SystemEventKind; status: "success" | "failure"; source: SystemEventSource; summary?: Record<string, string | number>; message?: string }) {
+    this.pushEvent(e);
   }
 }

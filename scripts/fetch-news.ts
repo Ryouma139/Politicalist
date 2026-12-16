@@ -39,7 +39,26 @@ interface Feed {
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${url}/rest/v1${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } });
   if (!res.ok) throw new Error(`Supabase の API がエラーを返しました（${res.status}）: ${await res.text()}`);
-  return (await res.json()) as T;
+  // 値を返さない関数（record_system_event など）は、本文のない応答になる
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+// 誰が動かしたか（運営画面の「最近の操作」に出す）
+const SOURCE = process.env.GITHUB_ACTIONS ? "github_actions" : "manual";
+
+/** 取得元を読めなかったことを記録する（ingest_news() まで届かなかった失敗は DB 側で記録されないため） */
+async function recordFailure(feed: Feed, e: unknown) {
+  await api("/rpc/record_system_event", {
+    method: "POST",
+    body: JSON.stringify({
+      kind: "news_ingest",
+      status: "failure",
+      source: SOURCE,
+      summary: { feed: feed.name },
+      message: (e instanceof Error ? e.message : String(e)).slice(0, 1000),
+    }),
+  }).catch((err) => console.error(`  記録できませんでした: ${err instanceof Error ? err.message : err}`));
 }
 
 async function main() {
@@ -55,6 +74,7 @@ async function main() {
         method: "POST",
         body: JSON.stringify({
           feed_url: feed.url,
+          source: SOURCE,
           items: items.map((it) => ({
             title: it.title,
             url: it.url,
@@ -69,6 +89,7 @@ async function main() {
     } catch (e) {
       failed += 1;
       console.error(`  ${feed.name}: 失敗 ${e instanceof Error ? e.message : e}`);
+      await recordFailure(feed, e);
     }
   }
 
