@@ -28,13 +28,7 @@ const pages: Record<string, { title: string; body: Block[]; updated?: string }> 
       "4. 私人の特定・誹謗中傷、差別的表現を含む作品は掲載しません。",
     ],
   },
-  corrections: {
-    title: "訂正・削除依頼",
-    body: [
-      "掲載内容の誤りや、権利侵害・誹謗中傷に該当すると考えられる作品については、対象ページのURLと理由を添えてご連絡ください。",
-      "（問い合わせフォームは準備中です）",
-    ],
-  },
+  // 訂正・削除依頼は、フォームのある専用のページ（app/corrections/page.tsx）
   // 【 】の部分は公開前に差し替える（docs/privacy.md）
   privacy: {
     title: "プライバシーポリシー",

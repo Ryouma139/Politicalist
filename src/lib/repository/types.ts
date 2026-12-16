@@ -31,6 +31,9 @@ import type {
   NewsStatus,
   Paginated,
   Poll,
+  NewReportInput,
+  Report,
+  ReportStatus,
   SystemEvent,
   SystemEventKind,
   SystemEventSource,
@@ -235,6 +238,14 @@ export interface Repository {
    * すでにある URL は登録しない。登録したものは確認待ち
    */
   ingestNews(items: IngestNewsItem[], feedUrl?: string, source?: SystemEventSource): Promise<IngestResult>;
+
+  // ---- 訂正・削除依頼（docs/moderation.md。権限判定は呼び出し側） ----
+  createReport(input: NewReportInput): Promise<Report>;
+  /** 状態ごとの依頼。未対応は古い順（先に来たものから対応する）、それ以外は対応の新しい順 */
+  listReports(query: { status?: ReportStatus; page?: number; perPage?: number }): Promise<Paginated<Report>>;
+  countReportsByStatus(): Promise<Record<ReportStatus, number>>;
+  /** 対応済み・対応しない・未対応に戻す。メモ（運営だけが見る）を残せる */
+  updateReport(reportId: string, status: ReportStatus, actorUserId: string, adminNote?: string): Promise<Report>;
 
   // ---- 自動処理の記録（運営画面の「最近の操作」） ----
   /**

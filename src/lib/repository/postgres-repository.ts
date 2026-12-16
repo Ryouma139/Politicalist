@@ -51,6 +51,10 @@ import type {
   NewsItem,
   Paginated,
   Poll,
+  NewReportInput,
+  Report,
+  ReportCategory,
+  ReportStatus,
   Source,
   SystemEvent,
   SystemEventKind,
@@ -1571,6 +1575,116 @@ export class PostgresRepository implements Repository {
     const [r] = await this.sql<IngestResult[]>`
       select inserted, duplicates, unmatched, invalid from ingest_news(${this.sql.json(payload)}, ${feedUrl ?? null}, ${source})
     `;
+    return r;
+  }
+
+  // ---- 訂正・削除依頼 ----
+
+  private reportSelect(db: Db, where: PendingQuery<Row[]>, order: PendingQuery<Row[]>, limit = 1, offset = 0) {
+    return db<{
+      id: string;
+      category: ReportCategory;
+      work_id: string | null;
+      work_title: string | null;
+      creator_id: string | null;
+      creator_name: string | null;
+      target_label: string | null;
+      target_url: string | null;
+      body: string;
+      reporter_name: string | null;
+      contact_email: string | null;
+      status: ReportStatus;
+      admin_note: string | null;
+      handler_name: string | null;
+      handled_at: Date | null;
+      created_at: Date;
+    }[]>`
+      select r.id, r.category, r.work_id, w.title as work_title, r.creator_id, c.name as creator_name, r.target_label,
+             r.target_url, r.body, ru.display_name as reporter_name, r.contact_email, r.status, r.admin_note,
+             hu.display_name as handler_name, r.handled_at, r.created_at
+      from reports r
+      left join works w on w.id = r.work_id
+      left join creators c on c.id = r.creator_id
+      left join users ru on ru.id = r.reporter_user_id
+      left join users hu on hu.id = r.handled_by
+      where ${where}
+      order by ${order}
+      limit ${limit} offset ${offset}
+    `.then((rows) =>
+      rows.map(
+        (r): Report => ({
+          id: r.id,
+          category: r.category,
+          ...(r.work_id ? { workId: r.work_id } : {}),
+          ...(r.work_title ? { workTitle: r.work_title } : {}),
+          ...(r.creator_id ? { creatorId: r.creator_id } : {}),
+          ...(r.creator_name ? { creatorName: r.creator_name } : {}),
+          ...(r.target_label ? { targetLabel: r.target_label } : {}),
+          ...(r.target_url ? { targetUrl: r.target_url } : {}),
+          body: r.body,
+          ...(r.reporter_name ? { reporterName: r.reporter_name } : {}),
+          ...(r.contact_email ? { contactEmail: r.contact_email } : {}),
+          status: r.status,
+          ...(r.admin_note ? { adminNote: r.admin_note } : {}),
+          ...(r.handler_name ? { handlerName: r.handler_name } : {}),
+          ...(r.handled_at ? { handledAt: iso(r.handled_at) } : {}),
+          createdAt: iso(r.created_at),
+        }),
+      ),
+    );
+  }
+
+  async createReport(input: NewReportInput): Promise<Report> {
+    const { sql } = this;
+    const uuidOrNull = (v?: string) => (v && isUuid(v) ? v : null);
+    const [{ id }] = await sql<{ id: string }[]>`
+      insert into reports (category, work_id, creator_id, target_label, target_url, body, reporter_user_id, contact_email)
+      values (${input.category}, ${uuidOrNull(input.workId)}, ${uuidOrNull(input.creatorId)}, ${input.targetLabel ?? null},
+              ${input.targetUrl ?? null}, ${input.body}, ${uuidOrNull(input.reporterUserId)}, ${input.contactEmail ?? null})
+      returning id
+    `;
+    const [r] = await this.reportSelect(sql, sql`r.id = ${id}`, sql`r.created_at`);
+    return r;
+  }
+
+  async listReports(q: { status?: ReportStatus; page?: number; perPage?: number }): Promise<Paginated<Report>> {
+    const { sql } = this;
+    const status = q.status ?? "open";
+    const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from reports where status = ${status}::report_status`;
+    const perPage = q.perPage ?? 30;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const items = await this.reportSelect(
+      sql,
+      sql`r.status = ${status}::report_status`,
+      status === "open" ? sql`r.created_at` : sql`r.handled_at desc nulls last, r.created_at desc`,
+      perPage,
+      (page - 1) * perPage,
+    );
+    return { items, total, page, perPage, totalPages };
+  }
+
+  async countReportsByStatus() {
+    const rows = await this.sql<{ status: ReportStatus; n: number }[]>`select status, count(*)::int as n from reports group by status`;
+    const counts: Record<ReportStatus, number> = { open: 0, resolved: 0, dismissed: 0 };
+    for (const r of rows) counts[r.status] = r.n;
+    return counts;
+  }
+
+  async updateReport(reportId: string, status: ReportStatus, actorUserId: string, adminNote?: string): Promise<Report> {
+    const { sql } = this;
+    if (!isUuid(reportId)) throw new NotFoundError("report");
+    const rows = await sql`
+      update reports
+      set status = ${status}::report_status,
+          admin_note = ${adminNote === undefined ? sql`admin_note` : sql`${adminNote || null}`},
+          handled_by = ${status === "open" ? null : isUuid(actorUserId) ? actorUserId : null},
+          handled_at = ${status === "open" ? null : sql`now()`}
+      where id = ${reportId}
+      returning id
+    `;
+    if (rows.length === 0) throw new NotFoundError("report");
+    const [r] = await this.reportSelect(sql, sql`r.id = ${reportId}`, sql`r.created_at`);
     return r;
   }
 

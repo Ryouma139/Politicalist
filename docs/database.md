@@ -20,6 +20,7 @@
 | [supabase/migrations/20261220000000_poll_candidates.sql](../supabase/migrations/20261220000000_poll_candidates.sql) | 議論テーマの候補（`poll_candidates`）と、毎晩の自動準備（`schedule_next_poll()`、pg_cron の `schedule-next-poll`）。[debate.md](debate.md) 6章 |
 | [supabase/migrations/20261221000000_poll_three_weeks.sql](../supabase/migrations/20261221000000_poll_three_weeks.sql) | 議論テーマの期間を3週間にする（`schedule_next_poll()` の置き換え、見出しの既定値を「議論テーマ」に） |
 | [supabase/migrations/20261222000000_news_delete.sql](../supabase/migrations/20261222000000_news_delete.sql) | ニュースの削除（状態に「削除済み」、`deleted_at`）と、完全削除の関数にニュース（2週間）を加える |
+| [supabase/migrations/20261223000000_reports.sql](../supabase/migrations/20261223000000_reports.sql) | 訂正・削除依頼（`reports`。どの作品・クリエイターについてか、依頼の文、連絡先、運営の対応） |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -124,6 +125,7 @@ PostgreSQL 上で 38 項目の確認を行い、すべて通っています。
 | 課金 | `submissions` `billing_payments` | 月間投稿数の記録と支払い |
 | 注目度 | `issue_daily_metrics` `work_daily_views` | 社会問題ごとの日次集計、作品ごとの日ごとの閲覧数 |
 | 掲載 | `features` `news_items` `news_item_works` | 特集・ニュース |
+| 依頼 | `reports` | 訂正・削除依頼（[moderation.md](moderation.md)） |
 | サイト全体 | `site_counters` `system_events` | いいねの累計（稼働期間の判定）、自動処理の記録 |
 
 ```mermaid

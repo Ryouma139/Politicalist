@@ -29,6 +29,9 @@ import type {
   NewWorkInput,
   Paginated,
   Poll,
+  NewReportInput,
+  Report,
+  ReportStatus,
   SystemEvent,
   SystemEventKind,
   SystemEventSource,
@@ -93,6 +96,7 @@ export class MockRepository implements Repository {
   private moderationLog: ModerationAction[] = [];
   private applications: CreatorApplication[] = [];
   private pollCandidates: PollCandidate[] = [];
+  private reports: (Report & { reporterUserId?: string; handledBy?: string })[] = [];
   /** 自動処理の記録（DB 版の system_events） */
   private systemEvents: SystemEvent[] = [];
   /** 起動してから数えた社会問題の閲覧数（サンプルの日次データとは別に足す） */
@@ -914,6 +918,56 @@ export class MockRepository implements Repository {
     }
     this.pushEvent({ kind: "news_ingest", status: "success", source, summary: { feed: feed?.name ?? feedUrl ?? "", ...result } });
     return result;
+  }
+
+  // ---- 訂正・削除依頼 ----
+
+  private toReport(r: Report & { reporterUserId?: string; handledBy?: string }): Report {
+    const { reporterUserId, handledBy, ...rest } = r;
+    const work = rest.workId ? data.works.find((w) => w.id === rest.workId) : undefined;
+    const creator = rest.creatorId ? data.creators.find((c) => c.id === rest.creatorId) : undefined;
+    const reporter = reporterUserId ? data.users.find((u) => u.id === reporterUserId) : undefined;
+    const handler = handledBy ? data.users.find((u) => u.id === handledBy) : undefined;
+    return {
+      ...rest,
+      ...(work ? { workTitle: work.title } : {}),
+      ...(creator ? { creatorName: creator.name } : {}),
+      ...(reporter ? { reporterName: reporter.name } : {}),
+      ...(handler ? { handlerName: handler.name } : {}),
+    };
+  }
+
+  async createReport(input: NewReportInput) {
+    const r = { ...input, id: this.nextId("rp"), status: "open" as const, createdAt: new Date().toISOString() };
+    this.reports.push(r);
+    return this.toReport(r);
+  }
+
+  async listReports(q: { status?: ReportStatus; page?: number; perPage?: number }) {
+    const status = q.status ?? "open";
+    const list = this.reports
+      .filter((r) => r.status === status)
+      .sort((a, b) =>
+        status === "open" ? a.createdAt.localeCompare(b.createdAt) : (b.handledAt ?? "").localeCompare(a.handledAt ?? ""),
+      );
+    const page = paginate(list, q.page, q.perPage ?? 30);
+    return { ...page, items: page.items.map((r) => this.toReport(r)) };
+  }
+
+  async countReportsByStatus() {
+    const counts: Record<ReportStatus, number> = { open: 0, resolved: 0, dismissed: 0 };
+    for (const r of this.reports) counts[r.status] += 1;
+    return counts;
+  }
+
+  async updateReport(reportId: string, status: ReportStatus, actorUserId: string, adminNote?: string) {
+    const r = this.reports.find((x) => x.id === reportId);
+    if (!r) throw new Error("report not found");
+    r.status = status;
+    if (adminNote !== undefined) r.adminNote = adminNote || undefined;
+    r.handledBy = status === "open" ? undefined : actorUserId;
+    r.handledAt = status === "open" ? undefined : new Date().toISOString();
+    return this.toReport(r);
   }
 
   // ---- 自動処理の記録 ----

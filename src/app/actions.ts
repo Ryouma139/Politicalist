@@ -13,6 +13,7 @@ import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIO
 import { authorize, type Denial } from "@/lib/permissions";
 import { CreatorApplicationError, getRepository, PaymentRequiredError, PollError } from "@/lib/repository";
 import { parsePollBody, parsePollForm, type PollFormValues } from "@/lib/polls";
+import { isEmail, parseReportTarget, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_CATEGORIES, REPORT_NOTE_MAX, REPORT_STATUSES } from "@/lib/reports";
 import type { CommentModeration, Poll, WorkModeration, WorkType } from "@/lib/types";
 
 // クライアントの表示に関係なく、すべての操作をここ（サーバー側）で authorize() し直す。
@@ -212,6 +213,68 @@ export async function applyCreator(_prev: FormState, formData: FormData): Promis
   redirect("/creator-apply?sent=1");
 }
 
+// ---- 訂正・削除依頼（誰でも。docs/moderation.md） ----
+
+export interface ReportFormValues {
+  category: string;
+  /** 作品・クリエイター・社会問題のページの URL。作品ページなどから来たときは最初から入っている */
+  target: string;
+  body: string;
+  email: string;
+  /** ボット対策（人には見えない欄。入っていたら受け付けたふりをして保存しない） */
+  website?: string;
+}
+export type ReportFormState = { ok: false; message: string } | null;
+
+export async function submitReport(_prev: ReportFormState, v: ReportFormValues): Promise<ReportFormState> {
+  if (v.website) redirect("/corrections?sent=1");
+  const user = await getCurrentUser();
+  const category = REPORT_CATEGORIES.find((c) => c.id === v.category)?.id;
+  if (!category) return { ok: false, message: "依頼の種類を選んでください。" };
+  const body = v.body.trim();
+  if ([...body].length < REPORT_BODY_MIN) return { ok: false, message: `依頼の内容を${REPORT_BODY_MIN}文字以上で書いてください。` };
+  if ([...body].length > REPORT_BODY_MAX) return { ok: false, message: `依頼の内容は${REPORT_BODY_MAX}文字以内で書いてください。` };
+  const email = v.email.trim();
+  if (!user && !email) return { ok: false, message: "ログインしていない場合は、連絡先のメールアドレスを入れてください。" };
+  if (email && !isEmail(email)) return { ok: false, message: "メールアドレスの形が正しくありません。" };
+
+  // どの作品・クリエイター（・社会問題）についての依頼かを特定する
+  const target = parseReportTarget(v.target);
+  if (!target) {
+    return { ok: false, message: "対象のページの URL を入れてください（作品・クリエイター・社会問題のページ。例：/works/… ）。" };
+  }
+  const repo = getRepository();
+  let resolved: { workId?: string; creatorId?: string; targetLabel: string };
+  if (target.kind === "work") {
+    const work = await repo.getWork(target.id, { includeUnpublished: true });
+    if (!work || work.status === "deleted") return { ok: false, message: "その URL の作品が見つかりません。URL を確かめてください。" };
+    resolved = { workId: work.id, creatorId: work.creatorId, targetLabel: `${work.title}（${work.creator.name}）` };
+  } else if (target.kind === "creator") {
+    const creator = await repo.getCreator(target.id);
+    if (!creator) return { ok: false, message: "その URL のクリエイターが見つかりません。URL を確かめてください。" };
+    resolved = { creatorId: creator.id, targetLabel: creator.name };
+  } else {
+    const issue = await repo.getIssueBySlug(target.slug);
+    if (!issue) return { ok: false, message: "その URL の社会問題が見つかりません。URL を確かめてください。" };
+    resolved = { targetLabel: `社会問題「${issue.title}」` };
+  }
+
+  try {
+    await repo.createReport({
+      category,
+      ...resolved,
+      targetUrl: v.target.trim().slice(0, 500),
+      body,
+      reporterUserId: user?.id,
+      contactEmail: email || undefined,
+    });
+  } catch {
+    return { ok: false, message: "送れませんでした。時間をおいてもう一度お試しください。" };
+  }
+  revalidatePath("/admin", "layout");
+  redirect("/corrections?sent=1");
+}
+
 // ---- 運営による作成権限の操作 ----
 
 export async function adminUpdatePermission(formData: FormData) {
@@ -404,6 +467,24 @@ export async function adminDeletePoll(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(`/admin/polls?msg=${msg}`);
+}
+
+// ---- 訂正・削除依頼への対応（運営） ----
+
+export async function adminUpdateReport(formData: FormData) {
+  const user = await requireAdminAction("/admin/reports");
+  const reportId = String(formData.get("reportId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!REPORT_STATUSES.includes(status as never)) redirect(adminBack(formData, "/admin/reports", "err-invalid"));
+  const note = formData.has("note") ? String(formData.get("note") ?? "").trim().slice(0, REPORT_NOTE_MAX) : undefined;
+  let msg = `ok-report-${status}`;
+  try {
+    await getRepository().updateReport(reportId, status as never, user.id, note);
+  } catch {
+    msg = "err-failed";
+  }
+  revalidatePath("/admin", "layout");
+  redirect(adminBack(formData, "/admin/reports", msg));
 }
 
 // ---- ニュースの運営（docs/news.md） ----

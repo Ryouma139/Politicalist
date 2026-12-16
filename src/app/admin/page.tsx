@@ -21,7 +21,7 @@ export default async function AdminOverviewPage() {
   await requireAdmin("/admin");
   const repo = getRepository();
   const since = new Date(Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const [works, comments, news, apps, creators, log, systemEvents, candidates] = await Promise.all([
+  const [works, comments, news, apps, creators, log, systemEvents, candidates, reports] = await Promise.all([
     repo.countWorksByStatus(),
     repo.countCommentsByStatus(),
     repo.countNewsByStatus(),
@@ -31,6 +31,7 @@ export default async function AdminOverviewPage() {
     // ニュースの取り込みは取得元ごとに1行あるので、多めに読んでから1回の取得にまとめる
     repo.listSystemEvents({ since, limit: RECENT_MAX_ROWS * 5 }),
     repo.listPollCandidates(),
+    repo.countReportsByStatus(),
   ]);
   // 運営の操作と自動処理を、日時の新しい順に混ぜて出す
   type Row = { at: string; op: ModerationAction; sys?: never } | { at: string; sys: ReturnType<typeof toActivities>[number]; op?: never };
@@ -46,6 +47,7 @@ export default async function AdminOverviewPage() {
     { label: "公開中の作品", value: works.published, href: "/admin/works?status=published" },
     { label: "非公開・差し戻し", value: works.hidden + works.rejected, href: "/admin/works?status=hidden" },
     { label: "非表示のコメント", value: comments.hidden, href: "/admin/comments?status=hidden" },
+    { label: "未対応の訂正・削除依頼", value: reports.open, href: "/admin/reports", attention: reports.open > 0 },
     { label: "確認待ちのニュース", value: news.pending, href: "/admin/news?status=pending", attention: news.pending > 0 },
     { label: "議論テーマの候補（残り）", value: candidates.length, href: "/admin/polls#candidates", attention: candidates.length <= CANDIDATE_LOW },
     { label: "審査中のクリエイター登録", value: apps.pending, href: "/admin/creators#applications", attention: apps.pending > 0 },

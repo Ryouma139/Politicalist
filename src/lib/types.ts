@@ -145,6 +145,38 @@ export interface Creator {
   permission: CreatorPermission;
 }
 
+// ---- 訂正・削除依頼（/corrections → 運営画面 /admin/reports。docs/moderation.md） ----
+
+/** correction: 内容の誤り / rights: 権利侵害 / defamation: 誹謗中傷・差別 / other: その他 */
+export type ReportCategory = "correction" | "rights" | "defamation" | "other";
+/** open: 未対応 / resolved: 対応済み / dismissed: 対応しない */
+export type ReportStatus = "open" | "resolved" | "dismissed";
+
+export interface NewReportInput {
+  category: ReportCategory;
+  workId?: string;
+  creatorId?: string;
+  /** 依頼した時点の作品タイトル・クリエイター名 */
+  targetLabel?: string;
+  targetUrl?: string;
+  body: string;
+  reporterUserId?: string;
+  contactEmail?: string;
+}
+
+export interface Report extends Omit<NewReportInput, "reporterUserId"> {
+  id: string;
+  /** 今の作品タイトル（作品が消えていれば undefined） */
+  workTitle?: string;
+  creatorName?: string;
+  reporterName?: string;
+  status: ReportStatus;
+  adminNote?: string;
+  handlerName?: string;
+  handledAt?: string;
+  createdAt: string;
+}
+
 // ---- 自動処理の記録（運営画面の「最近の操作」。docs/moderation.md） ----
 
 /** purge: 削除済みの完全削除 / news_ingest: ニュースの取り込み / poll_schedule: 議論テーマの自動準備 */

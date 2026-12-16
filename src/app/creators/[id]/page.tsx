@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/Breadcrumb";
 import { FollowButton } from "@/components/FollowButton";
@@ -38,6 +39,9 @@ export default async function CreatorPage({ params }: Props) {
         lead={creator.bio}
       >
         <FollowButton creatorId={creator.id} initialFollowing={following} loggedIn={!!user} />
+        <Link href={`/corrections?creator=${creator.id}`} className="btn btn-ghost btn-sm">
+          訂正・削除を依頼
+        </Link>
       </PageHeader>
       <div className="container" style={{ marginTop: 24 }}>
         <dl className="stat-row">

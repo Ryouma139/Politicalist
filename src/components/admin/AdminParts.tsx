@@ -13,12 +13,13 @@ export async function requireAdmin(next: string): Promise<User> {
   return user!;
 }
 
-export type AdminSection = "overview" | "works" | "comments" | "news" | "polls" | "creators";
+export type AdminSection = "overview" | "works" | "comments" | "reports" | "news" | "polls" | "creators";
 
 const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
   { id: "overview", label: "概要", href: "/admin" },
   { id: "works", label: "作品", href: "/admin/works" },
   { id: "comments", label: "コメント", href: "/admin/comments" },
+  { id: "reports", label: "依頼", href: "/admin/reports" },
   { id: "news", label: "ニュース", href: "/admin/news" },
   { id: "polls", label: "議論", href: "/admin/polls" },
   { id: "creators", label: "クリエイター", href: "/admin/creators" },
@@ -30,8 +31,13 @@ const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
  */
 export const pendingCounts = cache(async (): Promise<Partial<Record<AdminSection, number>>> => {
   const repo = getRepository();
-  const [works, news, apps] = await Promise.all([repo.countWorksByStatus(), repo.countNewsByStatus(), repo.countCreatorApplications()]);
-  return { works: works.pending, news: news.pending, creators: apps.pending };
+  const [works, news, apps, reports] = await Promise.all([
+    repo.countWorksByStatus(),
+    repo.countNewsByStatus(),
+    repo.countCreatorApplications(),
+    repo.countReportsByStatus(),
+  ]);
+  return { works: works.pending, news: news.pending, creators: apps.pending, reports: reports.open };
 });
 
 /** 運営画面の上部のタブ。承認待ちがあるタブは、件数を出して赤っぽくする */
@@ -85,6 +91,9 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "ok-news-approved": { text: "表示するようにしました。関連する社会問題の作品ページに出ます。" },
   "ok-news-rejected": { text: "表示しないようにしました。" },
   "ok-news-pending": { text: "確認待ちに戻しました。" },
+  "ok-report-resolved": { text: "対応済みにしました。" },
+  "ok-report-dismissed": { text: "対応しないにしました。" },
+  "ok-report-open": { text: "未対応に戻しました。" },
   "ok-news-deleted": { text: "削除しました。2週間後に完全に消えます。それまでは「削除済み」から元に戻せます。" },
   "ok-feed-add": { text: "取得元を追加しました。次の取得から使われます。" },
   "ok-feed-update": { text: "取得元を更新しました。" },

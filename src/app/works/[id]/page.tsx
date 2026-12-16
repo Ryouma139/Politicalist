@@ -113,6 +113,11 @@ export default async function WorkDetailPage({ params, searchParams }: Props) {
           <section className="card detail-card">
             <h2>出典・参考資料</h2>
             <SourceList sources={work.sources} />
+            <p className="small" style={{ marginTop: 12 }}>
+              <Link href={`/corrections?work=${work.id}`} className="link-more">
+                この作品の訂正・削除を依頼する →
+              </Link>
+            </p>
           </section>
 
           {news.length > 0 && (
