@@ -18,7 +18,7 @@ export function Footer() {
           <h3>参加する</h3>
           <Link href="/submit">作品を投稿</Link>
           <Link href="/guidelines">投稿ガイドライン</Link>
-          <Link href="/login">クリエイター登録</Link>
+          <Link href="/creator-apply">クリエイター登録</Link>
         </div>
         <div>
           <h3>運営</h3>

@@ -53,7 +53,11 @@ export default async function SubmitPage({ searchParams }: { searchParams: Promi
                 マイページで作成権限を再確認する
               </Link>
             )}
-            {auth.code === "creator_required" && <p className="muted small">クリエイター登録は準備中です。</p>}
+            {auth.code === "creator_required" && (
+              <Link href="/creator-apply" className="btn btn-primary">
+                クリエイター登録を申請する
+              </Link>
+            )}
             {auth.code === "suspended" && (
               <Link href="/corrections" className="link-more">
                 運営へのお問い合わせ →

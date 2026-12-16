@@ -31,6 +31,9 @@ import type {
   Comment,
   CommentModeration,
   CommentStatus,
+  CreatorApplication,
+  CreatorApplicationInput,
+  CreatorApplicationStatus,
   CreatorPermission,
   CreatorWithStats,
   DailyMetrics,
@@ -52,7 +55,7 @@ import type {
   WorkType,
   WorkWithRelations,
 } from "@/lib/types";
-import { PaymentRequiredError, type Repository } from "./types";
+import { CreatorApplicationError, PaymentRequiredError, type Repository } from "./types";
 
 type Db = Sql | TransactionSql;
 
@@ -263,6 +266,34 @@ const toCreator = (r: CreatorRow): CreatorWithStats => ({
   permission: toPermission(r),
   workCount: r.work_count,
   totalLikes: r.total_likes,
+});
+
+interface ApplicationRow {
+  id: string;
+  user_id: string;
+  user_name: string;
+  email: string | null;
+  name: string;
+  initial: string;
+  bio: string;
+  status: CreatorApplicationStatus;
+  review_note: string | null;
+  created_at: Date;
+  reviewed_at: Date | null;
+}
+
+const toApplication = (r: ApplicationRow): CreatorApplication => ({
+  id: r.id,
+  userId: r.user_id,
+  userName: r.user_name,
+  ...(r.email ? { email: r.email } : {}),
+  name: r.name,
+  initial: r.initial,
+  bio: r.bio,
+  status: r.status,
+  ...(r.review_note ? { reviewNote: r.review_note } : {}),
+  createdAt: iso(r.created_at),
+  ...(r.reviewed_at ? { reviewedAt: iso(r.reviewed_at) } : {}),
 });
 
 export class PostgresRepository implements Repository {
@@ -961,6 +992,121 @@ export class PostgresRepository implements Repository {
     `;
     const views = await this.workViews(rows.map((r) => r.id));
     return rows.map((r) => toWork(r, sources, views.get(r.id) ?? 0));
+  }
+
+  // ---- クリエイター登録の申請 ----
+
+  private applicationSelect(db: Db, where: PendingQuery<Row[]>, order: PendingQuery<Row[]>, limit = 1, offset = 0) {
+    return db<ApplicationRow[]>`
+      select a.id, a.user_id, u.display_name as user_name, au.email, a.name, a.initial, a.bio, a.status,
+             a.review_note, a.created_at, a.reviewed_at
+      from creator_applications a
+      join users u on u.id = a.user_id
+      left join auth.users au on au.id = a.user_id
+      where ${where}
+      order by ${order}
+      limit ${limit} offset ${offset}
+    `;
+  }
+
+  async getLatestCreatorApplication(userId: string): Promise<CreatorApplication | null> {
+    if (!isUuid(userId)) return null;
+    const [r] = await this.applicationSelect(this.sql, this.sql`a.user_id = ${userId}`, this.sql`a.created_at desc`);
+    return r ? toApplication(r) : null;
+  }
+
+  async applyCreator(userId: string, input: CreatorApplicationInput): Promise<CreatorApplication> {
+    if (!isUuid(userId)) throw new NotFoundError("user");
+    return this.sql.begin(async (tx) => {
+      // 同じ人の同時の申請を1件にするため、ユーザーの行をロックしてから確かめる
+      const [u] = await tx<{ role: User["role"] }[]>`select role from users where id = ${userId} for update`;
+      if (!u) throw new NotFoundError("user");
+      if (u.role !== "member") throw new CreatorApplicationError("not_member");
+      const [pending] = await tx`select 1 from creator_applications where user_id = ${userId} and status = 'pending'`;
+      if (pending) throw new CreatorApplicationError("pending_exists");
+      const checklist = { items: REVIEW_CHECKLIST.map((i) => i.id) };
+      const [{ id }] = await tx<{ id: string }[]>`
+        insert into creator_applications (user_id, name, initial, bio, checklist)
+        values (${userId}, ${input.name}, ${input.initial}, ${input.bio}, ${tx.json(checklist)})
+        returning id
+      `;
+      const [r] = await this.applicationSelect(tx, tx`a.id = ${id}`, tx`a.created_at`);
+      return toApplication(r);
+    });
+  }
+
+  async listCreatorApplications(q: { status?: CreatorApplicationStatus; page?: number; perPage?: number }) {
+    const { sql } = this;
+    const status = q.status ?? "pending";
+    const [{ total }] = await sql<{ total: number }[]>`
+      select count(*)::int as total from creator_applications where status = ${status}::creator_application_status
+    `;
+    const perPage = q.perPage ?? 30;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const rows = await this.applicationSelect(
+      sql,
+      sql`a.status = ${status}::creator_application_status`,
+      status === "pending" ? sql`a.created_at` : sql`a.reviewed_at desc nulls last, a.created_at desc`,
+      perPage,
+      (page - 1) * perPage,
+    );
+    return { items: rows.map(toApplication), total, page, perPage, totalPages };
+  }
+
+  async countCreatorApplications() {
+    const rows = await this.sql<{ status: CreatorApplicationStatus; n: number }[]>`
+      select status, count(*)::int as n from creator_applications group by status
+    `;
+    const counts: Record<CreatorApplicationStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    for (const r of rows) counts[r.status] = r.n;
+    return counts;
+  }
+
+  async reviewCreatorApplication(
+    applicationId: string,
+    decision: "approve" | "reject",
+    actorUserId: string,
+    note?: string,
+  ): Promise<CreatorApplication> {
+    if (!isUuid(applicationId)) throw new NotFoundError("application");
+    const actor = isUuid(actorUserId) ? actorUserId : null;
+    return this.sql.begin(async (tx) => {
+      const [app] = await tx<{ user_id: string; name: string; initial: string; bio: string; status: CreatorApplicationStatus; checklist: unknown }[]>`
+        select user_id, name, initial, bio, status, checklist from creator_applications
+        where id = ${applicationId}
+        for update
+      `;
+      if (!app) throw new NotFoundError("application");
+      if (app.status !== "pending") throw new CreatorApplicationError("not_pending");
+
+      if (decision === "approve") {
+        const [u] = await tx<{ role: User["role"] }[]>`select role from users where id = ${app.user_id} for update`;
+        // 申請の後に運営やクリエイターになっていた場合（SQL で直接変えたなど）は承認しない
+        if (!u || u.role !== "member") throw new CreatorApplicationError("not_member");
+        await tx`update users set role = 'creator' where id = ${app.user_id}`;
+        const [{ id: creatorId }] = await tx<{ id: string }[]>`
+          insert into creators (user_id, name, initial, bio)
+          values (${app.user_id}, ${app.name}, ${app.initial}, ${app.bio})
+          returning id
+        `;
+        await tx`insert into creator_permissions (creator_id) values (${creatorId})`;
+        await tx`
+          insert into creator_permission_events (creator_id, action, actor_user_id, checklist)
+          values (${creatorId}, 'register', ${actor}, ${tx.json(app.checklist as never)})
+        `;
+      }
+
+      await tx`
+        update creator_applications
+        set status = ${decision === "approve" ? "approved" : "rejected"}::creator_application_status,
+            review_note = ${decision === "reject" ? (note ?? null) : null},
+            reviewed_by = ${actor}, reviewed_at = now()
+        where id = ${applicationId}
+      `;
+      const [r] = await this.applicationSelect(tx, tx`a.id = ${applicationId}`, tx`a.created_at`);
+      return toApplication(r);
+    });
   }
 
   /** 作品ごとの閲覧数の累計 */

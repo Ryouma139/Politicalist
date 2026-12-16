@@ -8,6 +8,9 @@ import type {
   Comment,
   CommentModeration,
   CommentStatus,
+  CreatorApplication,
+  CreatorApplicationInput,
+  CreatorApplicationStatus,
   CreatorPermission,
   CreatorWithStats,
   Feature,
@@ -44,6 +47,14 @@ export class PaymentRequiredError extends Error {
   constructor(readonly status: RuleStatus) {
     super("payment_required");
     this.name = "PaymentRequiredError";
+  }
+}
+
+/** クリエイター登録の申請で、状態が合わないときのエラー */
+export class CreatorApplicationError extends Error {
+  constructor(readonly code: "pending_exists" | "not_member" | "not_pending") {
+    super(code);
+    this.name = "CreatorApplicationError";
   }
 }
 
@@ -129,6 +140,28 @@ export interface Repository {
     patch: Partial<Pick<CreatorPermission, "reviewRequested" | "suspended" | "note">>,
     actorUserId?: string,
   ): Promise<CreatorPermission>;
+
+  // ---- クリエイター登録の申請（docs/access-and-billing.md 5章。権限判定は呼び出し側） ----
+  /** 本人のいちばん新しい申請（なければ null） */
+  getLatestCreatorApplication(userId: string): Promise<CreatorApplication | null>;
+  /**
+   * 申請する。一般ユーザー（member）だけ。審査中の申請がすでにあれば CreatorApplicationError("pending_exists")、
+   * 一般ユーザーでなければ CreatorApplicationError("not_member")
+   */
+  applyCreator(userId: string, input: CreatorApplicationInput): Promise<CreatorApplication>;
+  /** 状態ごとの申請。審査中は古い順（先に来たものから審査する）、それ以外は審査の新しい順 */
+  listCreatorApplications(query: { status?: CreatorApplicationStatus; page?: number; perPage?: number }): Promise<Paginated<CreatorApplication>>;
+  countCreatorApplications(): Promise<Record<CreatorApplicationStatus, number>>;
+  /**
+   * 承認すると、同じ処理の中でユーザーをクリエイターにし、作成権限（確認日は承認した日）を作る。
+   * 却下には理由が必要。審査中でなければ CreatorApplicationError("not_pending")
+   */
+  reviewCreatorApplication(
+    applicationId: string,
+    decision: "approve" | "reject",
+    actorUserId: string,
+    note?: string,
+  ): Promise<CreatorApplication>;
 
   // ---- 閲覧数（docs/trends.md 2章） ----
   /**

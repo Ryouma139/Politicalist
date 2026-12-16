@@ -15,6 +15,7 @@
 | [supabase/migrations/20261215000000_purge_deleted.sql](../supabase/migrations/20261215000000_purge_deleted.sql) | 削除済みの作品・コメントを30日後に完全に消す（`purge_deleted_content()`、pg_cron） |
 | [supabase/migrations/20261216000000_news.sql](../supabase/migrations/20261216000000_news.sql) | ニュースの取り込み（`news_feeds`、`news_items` の列の追加、`ingest_news()`。[news.md](news.md)） |
 | [supabase/migrations/20261217000000_page_views.sql](../supabase/migrations/20261217000000_page_views.sql) | 閲覧数（`work_daily_views`、`record_page_view()`。[3.9章](#39-注目度)） |
+| [supabase/migrations/20261218000000_creator_applications.sql](../supabase/migrations/20261218000000_creator_applications.sql) | クリエイター登録の申請（`creator_applications`、作成権限の操作に `register` を追加。[3.5章](#35-作成権限)） |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -112,7 +113,7 @@ PostgreSQL 上で 38 項目の確認を行い、すべて通っています。
 | 出典 | `sources` `issue_sources` `work_sources` | 社会問題・作品に付く出典 |
 | 作品 | `works` | 風刺作品 |
 | ユーザー | `users` `creators` | ログインユーザーとクリエイター |
-| 作成権限 | `creator_permissions` `creator_permission_events` | 作成権限の状態と操作履歴 |
+| 作成権限 | `creator_permissions` `creator_permission_events` `creator_applications` | 作成権限の状態と操作履歴、クリエイター登録の申請 |
 | 反応 | `likes` `comments` `follows` | いいね・コメント・フォロー |
 | 議論 | `polls` `poll_options` `poll_option_issues` `poll_votes` | 議論テーマと投票 |
 | 課金 | `submissions` `billing_payments` | 月間投稿数の記録と支払い |
@@ -313,13 +314,28 @@ erDiagram
 | --- | --- | --- |
 | `id` | uuid PK | |
 | `creator_id` | uuid FK → creators | |
-| `action` | permission_action | 再確認・確認要求・停止など |
+| `action` | permission_action | 登録（申請の承認）・再確認・確認要求・停止など |
 | `actor_user_id` | uuid FK → users | 操作した人（本人または運営） |
 | `note` | text | 理由 |
 | `checklist` | jsonb | 再確認時に同意した項目と文面の版（後から確認できるように） |
 | `created_at` | timestamptz | |
 
 > 今は状態を上書きするだけで履歴が残りません。停止や確認要求は利用者に不利益のある操作なので、誰がいつ何をしたかを残すことを勧めます。
+
+**`creator_applications`** クリエイター登録の申請（[access-and-billing.md](access-and-billing.md) 5章）
+
+| 項目 | 型 | 説明 |
+| --- | --- | --- |
+| `id` | uuid PK | |
+| `user_id` | uuid FK → users | 申請した人。審査中（`pending`）の申請は1人1件まで（部分一意インデックス） |
+| `name`・`initial`・`bio` | text | 承認したら `creators` に写す（50文字・1文字・300文字まで） |
+| `checklist` | jsonb | 申請時に同意した項目 |
+| `status` | creator_application_status | 審査中・承認・却下 |
+| `review_note` | text | 却下の理由（本人に表示する） |
+| `reviewed_by`・`reviewed_at` | uuid FK → users・timestamptz | 審査した運営と日時 |
+| `created_at` | timestamptz | |
+
+- **承認の処理**：1つのトランザクションで、`users.role` を `creator` にし、`creators`・`creator_permissions`（確認日は承認した日）を作り、`creator_permission_events` に `register` を残し、申請を承認にする（[postgres-repository.ts](../src/lib/repository/postgres-repository.ts) の `reviewCreatorApplication`）。
 
 ### 3.6 いいね・コメント・フォロー
 

@@ -34,13 +34,14 @@ npm run typecheck
 | `/forgot-password`・`/account/password` | パスワードの再設定・変更 |
 | `/submit` | 作品投稿（クリエイターで作成権限が有効な場合のみ。課金の警告あり） |
 | `/account` | マイページ（作成権限の状態と再確認、今月の投稿数と課金状況） |
+| `/creator-apply` | クリエイター登録の申請（一般ユーザー。運営が承認するとクリエイターになる） |
 | `/admin` | 運営管理（概要・最近の操作） |
 | `/admin/works` | 作品の承認・差し戻し・非公開・削除、編集部ピックアップ |
 | `/admin/comments` | コメントの非表示・削除 |
 | `/news` | ニュースの一覧（運営が表示を承認したもの。カテゴリ・キーワード・社会問題で絞り込み） |
 | `/admin/news` | 毎朝取り込んだニュースの確認（表示する・しない）、取得元の管理 |
-| `/admin/creators` | 作成権限のフラグ・停止、課金状況 |
-| `/about` ほか | 運営方針・ガイドラインなどの静的ページ |
+| `/admin/creators` | クリエイター登録の申請の承認・却下、作成権限のフラグ・停止、課金状況 |
+| `/about`・`/privacy` ほか | 運営方針・プライバシーポリシー・ガイドラインなどの静的ページ（本文は [src/app/(info)/[slug]/page.tsx](src/app/(info)/[slug]/page.tsx)） |
 
 作品 DB の絞り込みはすべて URL のクエリに入る（例: `/works?q=増税&type=one-panel&cat=economy&period=1m&sourced=1`）。そのため URL を共有・ブックマークでき、JavaScript が無効でも動く。
 
@@ -82,6 +83,7 @@ DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migr
 - [docs/access-and-billing.md](docs/access-and-billing.md)：ログインの有無で分ける機能、課金ルール、作成権限の定期確認
 - [docs/auth.md](docs/auth.md)：ログイン（Supabase Auth）、デモログイン、Supabase 側の設定、運営・クリエイターにする方法
 - [docs/news.md](docs/news.md)：ニュースの毎朝の取り込み（GitHub Actions）、社会問題への結び付け、運営の確認、関連ニュース
+- [docs/privacy.md](docs/privacy.md)：プライバシーポリシーの、公開前に差し替える箇所と、本文と実装を合わせておく点
 - [docs/moderation.md](docs/moderation.md)：投稿の審査（承認待ち）と運営管理画面でできること
 - [docs/batch-jobs.md](docs/batch-jobs.md)：バッチ処理（定期バッチ・ジョブキューにする処理と、操作と同時に行う処理の区別）
 

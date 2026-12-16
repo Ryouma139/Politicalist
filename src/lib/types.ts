@@ -145,6 +145,32 @@ export interface Creator {
   permission: CreatorPermission;
 }
 
+// ---- クリエイター登録の申請（docs/access-and-billing.md 5章） ----
+
+/** pending: 審査中 / approved: 承認（クリエイターになった） / rejected: 却下 */
+export type CreatorApplicationStatus = "pending" | "approved" | "rejected";
+
+export interface CreatorApplicationInput {
+  name: string;
+  /** アイコンに出す1文字 */
+  initial: string;
+  bio: string;
+}
+
+export interface CreatorApplication extends CreatorApplicationInput {
+  id: string;
+  userId: string;
+  /** 申請したユーザーの表示名 */
+  userName: string;
+  /** 申請したユーザーのメールアドレス（運営画面だけで使う。モック版にはない） */
+  email?: string;
+  status: CreatorApplicationStatus;
+  /** 却下の理由（申請した本人に表示する） */
+  reviewNote?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
 // ---- ユーザー・認証 ----
 
 /** member: 一般ユーザー / creator: 作品を投稿できる / admin: 運営 */

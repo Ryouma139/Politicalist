@@ -55,7 +55,7 @@ Supabase の標準のメール送信は、**プロジェクトのメンバー（
 
 ## 4. 運営・クリエイターにする
 
-新規登録したユーザーは一般ユーザーです。運営やクリエイターにするには、今は Supabase の **SQL Editor** で次を実行します（`you@example.com` を置き換える）。管理画面からの操作は準備中です。
+新規登録したユーザーは一般ユーザーです。クリエイターには、本人が `/creator-apply` から申請し、運営が `/admin/creators` で承認するとなれます（[access-and-billing.md](access-and-billing.md) 5章）。運営にするには、今は Supabase の **SQL Editor** で次を実行します（`you@example.com` を置き換える）。下の「クリエイターにする」SQL は、申請を通さずに直接クリエイターにするときだけ使います。
 
 **運営にする**
 
@@ -101,5 +101,4 @@ insert into creator_permissions (creator_id) select id from c;
 | Google・X などでのログイン | Supabase の Providers で有効にし、ボタンを足す |
 | 表示名・メールアドレスの変更 | マイページから変える |
 | 退会 | アカウントの削除と、コメント・いいねの扱い（[database.md](database.md) 8章） |
-| クリエイター登録の申請 | 申請と運営の承認の画面。今は SQL で役割を変える |
-| 役割の変更画面 | 運営画面からユーザーを運営・クリエイターにする |
+| 役割の変更画面 | 運営画面からユーザーを運営にする（クリエイターは申請と承認でなれる） |

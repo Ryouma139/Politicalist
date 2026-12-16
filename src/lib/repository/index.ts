@@ -5,7 +5,7 @@ import { PostgresRepository } from "./postgres-repository";
 import type { Repository } from "./types";
 
 export type { Repository } from "./types";
-export { PaymentRequiredError } from "./types";
+export { CreatorApplicationError, PaymentRequiredError } from "./types";
 
 /*
  * プロセス全体で1つのインスタンスを共有する。

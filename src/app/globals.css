@@ -271,6 +271,12 @@ details[open] > .filter-more { display: none; }
 .detail-card + .detail-card { margin-top: 20px; }
 .detail-card h2 { font-size: 17px; margin-bottom: 12px; }
 .prose { line-height: 1.9; color: var(--text-2); }
+/* 運営系の固定ページ（プライバシーポリシーなど）の本文 */
+.info-body p { margin-bottom: 12px; }
+.info-body h2 { font-size: 16px; color: var(--text); margin: 24px 0 8px; }
+.info-body h2:first-child { margin-top: 0; }
+.info-body ul { list-style: disc; padding-left: 1.5em; margin-bottom: 12px; }
+.info-body li { margin-bottom: 4px; }
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 12px; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }

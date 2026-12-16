@@ -15,6 +15,9 @@ import type {
   Comment,
   CommentModeration,
   CommentStatus,
+  CreatorApplication,
+  CreatorApplicationInput,
+  CreatorApplicationStatus,
   CreatorPermission,
   CreatorWithStats,
   IssueWithStats,
@@ -42,7 +45,7 @@ import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
 import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { matchIssue } from "@/lib/news-match";
 import * as data from "./mock-data";
-import type { Repository } from "./types";
+import { CreatorApplicationError, type Repository } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
 const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
@@ -78,6 +81,7 @@ export class MockRepository implements Repository {
   private follows = new Set<string>(); // `${userId}:${creatorId}`
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
+  private applications: CreatorApplication[] = [];
   /** 起動してから数えた社会問題の閲覧数（サンプルの日次データとは別に足す） */
   private issueViews = new Map<string, number>();
   private news: StoredNews[] = data.news.map((n) => ({
@@ -519,6 +523,72 @@ export class MockRepository implements Repository {
     return data.works
       .filter((w) => w.creatorId === creatorId && w.status !== "deleted")
       .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
+
+  // ---- クリエイター登録の申請 ----
+
+  async getLatestCreatorApplication(userId: string) {
+    return this.applications.filter((a) => a.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
+  async applyCreator(userId: string, input: CreatorApplicationInput) {
+    const user = data.users.find((u) => u.id === userId);
+    if (!user) throw new Error("user not found");
+    if (user.role !== "member") throw new CreatorApplicationError("not_member");
+    if (this.applications.some((a) => a.userId === userId && a.status === "pending")) {
+      throw new CreatorApplicationError("pending_exists");
+    }
+    const app: CreatorApplication = {
+      id: this.nextId("app"),
+      userId,
+      userName: user.name,
+      ...input,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    this.applications.push(app);
+    return app;
+  }
+
+  async listCreatorApplications(q: { status?: CreatorApplicationStatus; page?: number; perPage?: number }) {
+    const status = q.status ?? "pending";
+    const list = this.applications
+      .filter((a) => a.status === status)
+      .sort((a, b) =>
+        status === "pending" ? a.createdAt.localeCompare(b.createdAt) : (b.reviewedAt ?? "").localeCompare(a.reviewedAt ?? ""),
+      );
+    return paginate(list, q.page, q.perPage ?? 30);
+  }
+
+  async countCreatorApplications() {
+    const counts: Record<CreatorApplicationStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    for (const a of this.applications) counts[a.status] += 1;
+    return counts;
+  }
+
+  async reviewCreatorApplication(applicationId: string, decision: "approve" | "reject", _actorUserId: string, note?: string) {
+    const app = this.applications.find((a) => a.id === applicationId);
+    if (!app) throw new Error("application not found");
+    if (app.status !== "pending") throw new CreatorApplicationError("not_pending");
+    if (decision === "approve") {
+      const user = data.users.find((u) => u.id === app.userId);
+      if (!user || user.role !== "member") throw new CreatorApplicationError("not_member");
+      const creatorId = this.nextId("c");
+      data.creators.push({
+        id: creatorId,
+        name: app.name,
+        initial: app.initial,
+        bio: app.bio,
+        followers: 0,
+        permission: { verifiedAt: new Date().toISOString(), reviewRequested: false, suspended: false },
+      });
+      user.role = "creator";
+      user.creatorId = creatorId;
+    }
+    app.status = decision === "approve" ? "approved" : "rejected";
+    app.reviewNote = decision === "reject" ? note : undefined;
+    app.reviewedAt = new Date().toISOString();
+    return app;
   }
 
   async reconfirmPermission(creatorId: string): Promise<CreatorPermission> {

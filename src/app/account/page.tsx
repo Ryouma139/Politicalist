@@ -34,6 +34,7 @@ export default async function AccountPage({
       ])
     : [null, [], []];
   const waiting = myWorks.filter((w) => w.status !== "published");
+  const application = user.role === "member" ? await getRepository().getLatestCreatorApplication(user.id) : null;
 
   return (
     <>
@@ -109,7 +110,7 @@ export default async function AccountPage({
                 </li>
                 <li>
                   <Link href="/admin/creators" className="link-more">
-                    クリエイターの作成権限を管理する →
+                    クリエイター登録の審査・作成権限の管理 →
                   </Link>
                 </li>
               </ul>
@@ -117,9 +118,25 @@ export default async function AccountPage({
           ) : (
             <section className="card detail-card">
               <h2>作品を投稿するには</h2>
-              <p className="prose">
-                作品の投稿にはクリエイター登録が必要です（登録機能は準備中）。いいね・コメント・投票・フォローは今のアカウントで利用できます。
-              </p>
+              {application?.status === "pending" ? (
+                <p className="notice">
+                  クリエイター登録を申請済みです（{formatDate(application.createdAt)}）。運営の審査が終わるまでお待ちください。
+                </p>
+              ) : (
+                <>
+                  {application?.status === "rejected" && (
+                    <p className="notice notice-warn">
+                      前回のクリエイター登録の申請は承認されませんでした。理由を確認して、もう一度申請できます。
+                    </p>
+                  )}
+                  <p className="prose" style={{ marginBottom: 12 }}>
+                    作品の投稿にはクリエイター登録が必要です。いいね・コメント・投票・フォローは今のアカウントで利用できます。
+                  </p>
+                </>
+              )}
+              <Link href="/creator-apply" className="btn btn-primary">
+                {application?.status === "pending" ? "申請の内容を見る" : "クリエイター登録を申請する"}
+              </Link>
             </section>
           )}
         </div>

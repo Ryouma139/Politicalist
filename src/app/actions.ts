@@ -11,7 +11,7 @@ import { POSTABLE_WORK_TYPES } from "@/lib/format";
 import { fetchRss } from "@/lib/news-rss";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
-import { getRepository, PaymentRequiredError } from "@/lib/repository";
+import { CreatorApplicationError, getRepository, PaymentRequiredError } from "@/lib/repository";
 import type { CommentModeration, Poll, WorkModeration, WorkType } from "@/lib/types";
 
 // クライアントの表示に関係なく、すべての操作をここ（サーバー側）で authorize() し直す。
@@ -177,6 +177,40 @@ export async function reconfirmPermission(_prev: FormState, formData: FormData):
   return null;
 }
 
+// ---- クリエイター登録の申請（一般ユーザー。docs/access-and-billing.md 5章） ----
+
+/** 文字数は見た目の1文字で数える（絵文字などを2文字と数えないため。DB の char_length と同じ） */
+const charCount = (s: string) => [...s].length;
+
+export async function applyCreator(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, code: "login_required", message: "ログインが必要です。" };
+  if (user.role !== "member") return fail("invalid", "一般ユーザーのアカウントだけが申請できます。");
+  const name = String(formData.get("name") ?? "").trim();
+  const bio = String(formData.get("bio") ?? "").trim();
+  // 頭文字を空にしたら、クリエイター名の最初の1文字にする
+  const initial = String(formData.get("initial") ?? "").trim() || [...name][0] || "";
+  if (!name || charCount(name) > 50) return fail("invalid", "クリエイター名を50文字以内で入力してください。");
+  if (charCount(initial) !== 1) return fail("invalid", "アイコンの文字は1文字で入力してください。");
+  if (charCount(bio) > 300) return fail("invalid", "紹介文は300文字以内で入力してください。");
+  if (REVIEW_CHECKLIST.some((item) => formData.get(item.id) !== "1")) {
+    return fail("invalid", "すべての項目を確認してチェックしてください。");
+  }
+  try {
+    await getRepository().applyCreator(user.id, { name, initial, bio });
+  } catch (e) {
+    if (e instanceof CreatorApplicationError && e.code === "pending_exists") {
+      return fail("invalid", "審査中の申請がすでにあります。結果が出るまでお待ちください。");
+    }
+    if (e instanceof CreatorApplicationError && e.code === "not_member") {
+      return fail("invalid", "一般ユーザーのアカウントだけが申請できます。");
+    }
+    return fail("error", "申請できませんでした。時間をおいてもう一度お試しください。");
+  }
+  revalidatePath("/", "layout");
+  redirect("/creator-apply?sent=1");
+}
+
 // ---- 運営による作成権限の操作 ----
 
 export async function adminUpdatePermission(formData: FormData) {
@@ -270,6 +304,30 @@ export async function adminModerateComment(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(adminBack(formData, "/admin/comments", msg));
+}
+
+// ---- クリエイター登録の申請の審査（docs/access-and-billing.md 5章） ----
+
+export async function adminReviewCreatorApplication(formData: FormData) {
+  const user = await requireAdminAction("/admin/creators");
+  const applicationId = String(formData.get("applicationId") ?? "");
+  const decision = String(formData.get("decision") ?? "");
+  if (decision !== "approve" && decision !== "reject") redirect(adminBack(formData, "/admin/creators", "err-invalid"));
+  const reason = readReason(formData);
+  if (decision === "reject" && !reason) redirect(adminBack(formData, "/admin/creators", "err-reason"));
+  let msg = `ok-app-${decision}`;
+  try {
+    await getRepository().reviewCreatorApplication(applicationId, decision, user.id, reason || undefined);
+  } catch (e) {
+    msg =
+      e instanceof CreatorApplicationError
+        ? e.code === "not_member"
+          ? "err-app-not-member"
+          : "err-stale"
+        : "err-failed";
+  }
+  revalidatePath("/", "layout");
+  redirect(adminBack(formData, "/admin/creators", msg));
 }
 
 // ---- ニュースの運営（docs/news.md） ----

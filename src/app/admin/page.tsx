@@ -12,10 +12,11 @@ export const metadata: Metadata = { title: "運営管理" };
 export default async function AdminOverviewPage() {
   await requireAdmin("/admin");
   const repo = getRepository();
-  const [works, comments, news, creators, log] = await Promise.all([
+  const [works, comments, news, apps, creators, log] = await Promise.all([
     repo.countWorksByStatus(),
     repo.countCommentsByStatus(),
     repo.countNewsByStatus(),
+    repo.countCreatorApplications(),
     repo.listCreators(),
     repo.listModerationActions({ limit: 20 }),
   ]);
@@ -27,6 +28,7 @@ export default async function AdminOverviewPage() {
     { label: "非公開・差し戻し", value: works.hidden + works.rejected, href: "/admin/works?status=hidden" },
     { label: "非表示のコメント", value: comments.hidden, href: "/admin/comments?status=hidden" },
     { label: "確認待ちのニュース", value: news.pending, href: "/admin/news?status=pending", attention: news.pending > 0 },
+    { label: "審査中のクリエイター登録", value: apps.pending, href: "/admin/creators#applications", attention: apps.pending > 0 },
     { label: "投稿できないクリエイター", value: flagged, href: "/admin/creators", attention: flagged > 0 },
   ];
 
@@ -37,7 +39,7 @@ export default async function AdminOverviewPage() {
         title="運営管理"
         lead="投稿された作品はすべて承認待ちになり、運営が承認すると作品DBに公開されます。"
       />
-      <AdminNav current="overview" badges={{ works: works.pending, news: news.pending }} />
+      <AdminNav current="overview" badges={{ works: works.pending, news: news.pending, creators: apps.pending }} />
       <div className="container" style={{ marginTop: 24 }}>
         <div className="admin-stats">
           {stats.map((s) => (

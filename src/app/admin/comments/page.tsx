@@ -35,9 +35,10 @@ export default async function AdminCommentsPage({ searchParams }: Props) {
   const page = Math.max(1, Number(sp.page) || 1);
 
   const repo = getRepository();
-  const [counts, workCounts, result] = await Promise.all([
+  const [counts, workCounts, appCounts, result] = await Promise.all([
     repo.countCommentsByStatus(),
     repo.countWorksByStatus(),
+    repo.countCreatorApplications(),
     repo.listCommentsForAdmin({ status, q, page, perPage: 30 }),
   ]);
   const back = hrefFor({ status, q, page: result.page });
@@ -49,7 +50,7 @@ export default async function AdminCommentsPage({ searchParams }: Props) {
         title="コメントの管理"
         lead={`非表示・削除したコメントは作品ページに出なくなり、作品のコメント数からも除かれます。削除したコメントは${PURGE_AFTER_DAYS}日後に完全に消えます。`}
       />
-      <AdminNav current="comments" badges={{ works: workCounts.pending }} />
+      <AdminNav current="comments" badges={{ works: workCounts.pending, creators: appCounts.pending }} />
       <div className="container" style={{ marginTop: 24 }}>
         <AdminNotice msg={sp.msg} />
         <StatusTabs
