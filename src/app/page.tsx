@@ -203,18 +203,26 @@ export default async function HomePage({
           <section className="card side-card">
             <div className="side-card-head">
               <h2>ニュースと関連作品</h2>
-              <Link href="/issues?sort=newest" className="link-more">
+              <Link href="/news" className="link-more">
                 一覧
               </Link>
             </div>
             <ul className="news-list">
               {news.map((n) => (
                 <li key={n.id}>
-                  <Link href={`/works?issue=${n.issueId}`} className="news-title">
-                    {n.title}
-                  </Link>
+                  {n.url ? (
+                    <a href={n.url} target="_blank" rel="noopener noreferrer" className="news-title">
+                      {n.title}
+                    </a>
+                  ) : (
+                    <Link href={`/works?issue=${n.issueId}`} className="news-title">
+                      {n.title}
+                    </Link>
+                  )}
                   <span className="muted small">
-                    {formatDate(n.publishedAt)} ・ 関連作品 {n.relatedWorkIds.length}
+                    {n.publisher ? `${n.publisher} ・ ` : ""}
+                    {formatDate(n.publishedAt)} ・{" "}
+                    <Link href={`/works?issue=${n.issueId}`}>関連作品 {n.relatedWorkIds.length}</Link>
                   </span>
                 </li>
               ))}

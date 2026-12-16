@@ -7,6 +7,7 @@ const items = [
   { href: "/", label: "ホーム" },
   { href: "/issues", label: "社会問題DB" },
   { href: "/works", label: "作品DB" },
+  { href: "/news", label: "ニュース" },
   { href: "/ranking", label: "ランキング" },
   { href: "/trends", label: "トレンド分析" },
   { href: "/creators", label: "クリエイター" },

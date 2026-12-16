@@ -8,6 +8,7 @@ import { demoLoginEnabled, getCurrentAccount, getCurrentUser, safeNext, SESSION_
 import { blockingRule, monthKey, paymentRequiredMessage } from "@/lib/billing";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
 import { POSTABLE_WORK_TYPES } from "@/lib/format";
+import { fetchRss } from "@/lib/news-rss";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
 import { getRepository, PaymentRequiredError } from "@/lib/repository";
@@ -269,4 +270,88 @@ export async function adminModerateComment(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(adminBack(formData, "/admin/comments", msg));
+}
+
+// ---- ニュースの運営（docs/news.md） ----
+
+const NEWS_STATUSES = ["pending", "approved", "rejected"] as const;
+
+export async function adminReviewNews(formData: FormData) {
+  const user = await requireAdminAction("/admin/news");
+  const newsId = String(formData.get("newsId") ?? "");
+  const status = String(formData.get("status") ?? "") as (typeof NEWS_STATUSES)[number];
+  const issueId = String(formData.get("issueId") ?? "") || undefined;
+  if (!NEWS_STATUSES.includes(status)) redirect(adminBack(formData, "/admin/news", "err-invalid"));
+  let msg = `ok-news-${status}`;
+  try {
+    await getRepository().reviewNews(newsId, status, user.id, issueId);
+  } catch {
+    msg = "err-failed";
+  }
+  revalidatePath("/", "layout");
+  redirect(adminBack(formData, "/admin/news", msg));
+}
+
+export async function adminAddNewsFeed(formData: FormData) {
+  await requireAdminAction("/admin/news");
+  const name = String(formData.get("name") ?? "").trim();
+  const publisher = String(formData.get("publisher") ?? "").trim();
+  const url = String(formData.get("url") ?? "").trim();
+  if (!name || name.length > 50 || !publisher || publisher.length > 50 || !/^https?:\/\/\S+$/.test(url)) {
+    redirect(adminBack(formData, "/admin/news", "err-feed"));
+  }
+  let msg = "ok-feed-add";
+  try {
+    // 追加する前に読めるかを確かめる（RSS でない URL を登録しないため）
+    const items = await fetchRss(url);
+    if (items.length === 0) msg = "err-feed-empty";
+    else await getRepository().addNewsFeed({ name, publisher, url });
+  } catch {
+    msg = "err-feed";
+  }
+  revalidatePath("/admin/news");
+  redirect(adminBack(formData, "/admin/news", msg));
+}
+
+export async function adminSetNewsFeedActive(formData: FormData) {
+  await requireAdminAction("/admin/news");
+  const feedId = String(formData.get("feedId") ?? "");
+  let msg = "ok-feed-update";
+  try {
+    await getRepository().setNewsFeedActive(feedId, formData.get("active") === "1");
+  } catch {
+    msg = "err-failed";
+  }
+  revalidatePath("/admin/news");
+  redirect(adminBack(formData, "/admin/news", msg));
+}
+
+/**
+ * 運営画面の「今すぐ取得」。毎朝の取得（scripts/fetch-news.ts）と同じく、有効な取得元の RSS を読んで登録する。
+ * 結果の件数を msg に入れて返す（fetch:登録:重複:該当なし:失敗した取得元の数）
+ */
+export async function adminFetchNewsNow(formData: FormData) {
+  await requireAdminAction("/admin/news");
+  const repo = getRepository();
+  const feeds = (await repo.listNewsFeeds()).filter((f) => f.active);
+  const total = { inserted: 0, duplicates: 0, unmatched: 0, failed: 0 };
+  await Promise.all(
+    feeds.map(async (f) => {
+      try {
+        const items = await fetchRss(f.url);
+        const r = await repo.ingestNews(
+          items.map((it) => ({ ...it, publisher: f.publisher })),
+          f.url,
+        );
+        total.inserted += r.inserted;
+        total.duplicates += r.duplicates;
+        total.unmatched += r.unmatched;
+      } catch (e) {
+        console.warn(`[news] ${f.name} を取得できませんでした`, e);
+        total.failed += 1;
+      }
+    }),
+  );
+  revalidatePath("/admin", "layout");
+  redirect(adminBack(formData, "/admin/news", `fetch:${total.inserted}:${total.duplicates}:${total.unmatched}:${total.failed}`));
 }

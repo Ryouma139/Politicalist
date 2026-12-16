@@ -26,6 +26,7 @@
 | B4 | 確認期限が近いことの通知 | 毎日 9:00 | `creator_permissions` → メールなど | 新規。通知の手段が決まってから |
 | B5 | 使われていないファイルの削除 | 毎週月曜 4:00 | Storage と `works.image_path` を突き合わせる → Storage から削除 | 新規。画像の保存先が決まってから |
 | B6 | 類似画像の再検索 | 毎週月曜 5:00 | 公開から30日以内の作品 → `work_flags` | 新規。投稿の審査の仕様が決まってから |
+| B9 | ニュースの取り込み | 毎日 6:00 | 取得元の RSS → `news_items`（確認待ち） | **実装済み**（GitHub Actions から Supabase の API で登録。[news.md](news.md)） |
 | B8 | 削除済みの作品・コメントの完全削除 | 毎日 3:15 | 削除から30日たった `works`・`comments` → 物理削除 | **実装済み**（pg_cron の `purge-deleted-content`。[moderation.md](moderation.md) 3.1章） |
 | B7 | 月間ランキングの記録 | 毎月1日 0:30 | 前月に掲載された作品のいいね数 → 月ごとの順位の表 | 殿堂入りを「各月の上位」で決める場合だけ（[ranking.md](ranking.md) 5章の案C） |
 

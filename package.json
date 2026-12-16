@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
-    "db:demo-sql": "tsx scripts/export-demo-sql.ts"
+    "db:demo-sql": "tsx scripts/export-demo-sql.ts",
+    "news:fetch": "tsx scripts/fetch-news.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

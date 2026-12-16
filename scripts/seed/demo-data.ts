@@ -250,7 +250,7 @@ export async function seedDemoData(sql: Sql, createAuthUser: CreateAuthUser, log
     // 10. ニュース
     for (const item of data.news) {
       const [r] = await tx<{ id: string }[]>`
-        insert into news_items (title, published_at, issue_id) values (${item.title}, ${toTimestamp(item.publishedAt)}, ${iid(item.issueId)})
+        insert into news_items (title, published_at, issue_id, status) values (${item.title}, ${toTimestamp(item.publishedAt)}, ${iid(item.issueId)}, 'approved')
         returning id
       `;
       for (const w of item.relatedWorkIds) {

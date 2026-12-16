@@ -31,9 +31,10 @@ export default async function WorkDetailPage({ params, searchParams }: Props) {
   if (!work) notFound();
   if (work.status !== "published" && !(isAdmin || (isOwner && work.status !== "deleted"))) notFound();
   const isPublished = work.status === "published";
-  const [liked, comments] = await Promise.all([
+  const [liked, comments, news] = await Promise.all([
     user ? repo.hasLiked(user.id, work.id) : false,
     repo.listComments(work.id),
+    repo.listNewsForIssue(work.issueId, 5),
   ]);
   const related = (await repo.searchWorks({ issueId: work.issueId, perPage: 5 })).items
     .filter((w) => w.id !== work.id)
@@ -106,6 +107,33 @@ export default async function WorkDetailPage({ params, searchParams }: Props) {
             <h2>出典・参考資料</h2>
             <SourceList sources={work.sources} />
           </section>
+
+          {news.length > 0 && (
+            <section className="card detail-card" id="news">
+              <h2>関連ニュース</h2>
+              <p className="muted small" style={{ marginBottom: 10 }}>
+                この作品の社会問題「{work.issue.title}」に関するニュースです（運営が確認したもの）。
+              </p>
+              <ul className="source-list">
+                {news.map((n) => (
+                  <li key={n.id}>
+                    {n.url ? (
+                      <a href={n.url} target="_blank" rel="noopener noreferrer">
+                        {n.title}
+                      </a>
+                    ) : (
+                      <span>{n.title}</span>
+                    )}
+                    <span className="muted small">
+                      {" "}
+                      {n.publisher ? `${n.publisher} ・ ` : ""}
+                      {formatDate(n.publishedAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="card detail-card" id="comments">
             <h2>コメント（{work.comments.toLocaleString("ja-JP")}件）</h2>

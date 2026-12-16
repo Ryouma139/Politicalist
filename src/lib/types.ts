@@ -234,7 +234,68 @@ export interface NewsItem {
   title: string;
   publishedAt: string;
   issueId: string;
+  /** その社会問題の公開中の作品（ニュースは社会問題に結び付き、作品はその社会問題のものすべて） */
   relatedWorkIds: string[];
+  /** 記事の URL（サンプルのニュースにはない） */
+  url?: string;
+  /** 発行元（例：NHK） */
+  publisher?: string;
+}
+
+/** ニュースの一覧ページ（/news）の1件。結び付いた社会問題の情報つき */
+export interface NewsListItem extends NewsItem {
+  issueTitle: string;
+  issueSlug: string;
+  categoryId: CategoryId;
+}
+
+export interface NewsQuery {
+  categoryId?: CategoryId;
+  issueId?: string;
+  /** 見出しの部分一致 */
+  q?: string;
+  page?: number;
+  perPage?: number;
+}
+
+// ---- ニュースの取り込みと運営の確認（docs/news.md） ----
+
+/** pending: 確認待ち / approved: 表示する / rejected: 表示しない */
+export type NewsStatus = "pending" | "approved" | "rejected";
+
+export interface AdminNewsItem extends NewsItem {
+  status: NewsStatus;
+  issueTitle: string;
+  feedName: string | null;
+  /** 社会問題に結び付けたときに一致したタグ */
+  matchedKeywords: string[];
+  fetchedAt: string;
+}
+
+export interface NewsFeed {
+  id: string;
+  name: string;
+  publisher: string;
+  url: string;
+  active: boolean;
+  lastFetchedAt: string | null;
+  lastResult: IngestResult | null;
+}
+
+/** 外部の取得処理から登録するニュース1件。description は結び付けにだけ使い、保存しない */
+export interface IngestNewsItem {
+  title: string;
+  url: string;
+  publishedAt?: string;
+  description?: string;
+  publisher?: string;
+}
+
+export interface IngestResult {
+  inserted: number;
+  duplicates: number;
+  unmatched: number;
+  invalid: number;
 }
 
 export interface PollOption {

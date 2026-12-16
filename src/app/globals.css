@@ -553,3 +553,13 @@ details[open] > .filter-more { display: none; }
   .skeleton { animation: none; }
   .nav-progress-loading { animation: none; width: 60%; }
 }
+
+/* ---- ニュースの一覧（/news） ---- */
+.news-page-list { list-style: none; margin: 0; padding: 0; }
+.news-page-list li { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.news-page-list li:last-child { border-bottom: 0; }
+.news-page-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.news-page-title { display: block; font-weight: 700; font-size: 16px; line-height: 1.5; color: var(--text); }
+a.news-page-title:hover { color: var(--primary); text-decoration: underline; }
+.news-page-links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; color: var(--text-2); }
+.tag-category { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }

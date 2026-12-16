@@ -11,6 +11,9 @@
 | ファイル | 内容 |
 | --- | --- |
 | [supabase/migrations/20261213000000_initial_schema.sql](../supabase/migrations/20261213000000_initial_schema.sql) | テーブル・制約・インデックス・トリガー・ビュー・RLS をすべて作る |
+| [supabase/migrations/20261214000000_moderation.sql](../supabase/migrations/20261214000000_moderation.sql) | 投稿の審査（承認待ち・差し戻し）と運営の操作履歴（[moderation.md](moderation.md)） |
+| [supabase/migrations/20261215000000_purge_deleted.sql](../supabase/migrations/20261215000000_purge_deleted.sql) | 削除済みの作品・コメントを30日後に完全に消す（`purge_deleted_content()`、pg_cron） |
+| [supabase/migrations/20261216000000_news.sql](../supabase/migrations/20261216000000_news.sql) | ニュースの取り込み（`news_feeds`、`news_items` の列の追加、`ingest_news()`。[news.md](news.md)） |
 | [supabase/seed.sql](../supabase/seed.sql) | 基本データ（カテゴリ9件、いいねの累計の初期値） |
 | [.env.example](../.env.example) | アプリから Supabase に接続するための環境変数の雛形 |
 
@@ -19,7 +22,7 @@
 **A. ダッシュボードで実行する（簡単）**
 
 1. Supabase ダッシュボードの **SQL Editor** を開く。
-2. `20261213000000_initial_schema.sql` の中身を貼り付けて実行する。
+2. `supabase/migrations/` の SQL を、ファイル名の古い順に1つずつ貼り付けて実行する（`initial_schema` から順に）。
 3. 続けて `seed.sql` を貼り付けて実行する。 
 
 **B. Supabase CLI を使う（変更履歴を管理できる）**
@@ -457,7 +460,8 @@ UQ：（creator_id, month, rule_id）。`status = paid` の行がある月は、
 
 | テーブル | 項目 |
 | --- | --- |
-| `news_items` | `id` uuid PK、`title`、`url`、`publisher`、`published_at`、`issue_id` FK |
+| `news_items` | `id` uuid PK、`title`、`url`（一意）、`publisher`、`published_at`、`issue_id` FK、`status`（確認待ち・表示・非表示）、`feed_id` FK、`matched_keywords`、`fetched_at`、`reviewed_by`・`reviewed_at`（[news.md](news.md)） |
+| `news_feeds` | 取得元（RSS）。`name`、`publisher`、`url`（一意）、`active`、`last_fetched_at`、`last_result` |
 | `news_item_works` | `news_id` FK、`work_id` FK（PK は2つの組） |
 
 注目度の「ニュース言及」も、このテーブルから数えられます。

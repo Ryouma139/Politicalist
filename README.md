@@ -37,6 +37,8 @@ npm run typecheck
 | `/admin` | 運営管理（概要・最近の操作） |
 | `/admin/works` | 作品の承認・差し戻し・非公開・削除、編集部ピックアップ |
 | `/admin/comments` | コメントの非表示・削除 |
+| `/news` | ニュースの一覧（運営が表示を承認したもの。カテゴリ・キーワード・社会問題で絞り込み） |
+| `/admin/news` | 毎朝取り込んだニュースの確認（表示する・しない）、取得元の管理 |
 | `/admin/creators` | 作成権限のフラグ・停止、課金状況 |
 | `/about` ほか | 運営方針・ガイドラインなどの静的ページ |
 
@@ -79,6 +81,7 @@ DB は Supabase を使う。スキーマは [supabase/migrations/](supabase/migr
 - [docs/debate.md](docs/debate.md)：議論テーマと、過半数の結果を社会問題に表示する「市民の関心」
 - [docs/access-and-billing.md](docs/access-and-billing.md)：ログインの有無で分ける機能、課金ルール、作成権限の定期確認
 - [docs/auth.md](docs/auth.md)：ログイン（Supabase Auth）、デモログイン、Supabase 側の設定、運営・クリエイターにする方法
+- [docs/news.md](docs/news.md)：ニュースの毎朝の取り込み（GitHub Actions）、社会問題への結び付け、運営の確認、関連ニュース
 - [docs/moderation.md](docs/moderation.md)：投稿の審査（承認待ち）と運営管理画面でできること
 - [docs/batch-jobs.md](docs/batch-jobs.md)：バッチ処理（定期バッチ・ジョブキューにする処理と、操作と同時に行う処理の区別）
 

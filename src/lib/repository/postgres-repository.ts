@@ -18,6 +18,13 @@ import {
 import type {
   AdminComment,
   AdminCommentQuery,
+  AdminNewsItem,
+  IngestNewsItem,
+  IngestResult,
+  NewsFeed,
+  NewsListItem,
+  NewsQuery,
+  NewsStatus,
   AdminWorkQuery,
   Category,
   CategoryId,
@@ -160,6 +167,62 @@ const toAdminComment = (r: AdminCommentRow): AdminComment => ({
   status: r.status,
   workTitle: r.work_title,
   ...(r.deleted_at ? { deletedAt: iso(r.deleted_at) } : {}),
+});
+
+interface NewsRow {
+  id: string;
+  title: string;
+  url: string | null;
+  publisher: string | null;
+  published_at: Date;
+  issue_id: string | null;
+  status: NewsStatus;
+  matched_keywords: string[];
+  fetched_at: Date;
+  issue_title: string | null;
+  issue_slug: string | null;
+  category_id: CategoryId | null;
+  feed_name: string | null;
+  work_ids: string[];
+}
+
+const toNewsItem = (r: NewsRow): NewsItem => ({
+  id: r.id,
+  title: r.title,
+  publishedAt: iso(r.published_at),
+  issueId: r.issue_id ?? "",
+  relatedWorkIds: r.work_ids,
+  ...(r.url ? { url: r.url } : {}),
+  ...(r.publisher ? { publisher: r.publisher } : {}),
+});
+
+const toAdminNews = (r: NewsRow): AdminNewsItem => ({
+  ...toNewsItem(r),
+  status: r.status,
+  issueTitle: r.issue_title ?? "",
+  feedName: r.feed_name,
+  matchedKeywords: r.matched_keywords,
+  fetchedAt: iso(r.fetched_at),
+});
+
+interface FeedRow {
+  id: string;
+  name: string;
+  publisher: string;
+  url: string;
+  active: boolean;
+  last_fetched_at: Date | null;
+  last_result: IngestResult | null;
+}
+
+const toFeed = (r: FeedRow): NewsFeed => ({
+  id: r.id,
+  name: r.name,
+  publisher: r.publisher,
+  url: r.url,
+  active: r.active,
+  lastFetchedAt: r.last_fetched_at ? iso(r.last_fetched_at) : null,
+  lastResult: r.last_result,
 });
 
 interface CreatorRow {
@@ -504,25 +567,59 @@ export class PostgresRepository implements Repository {
 
   // ---- ニュース・議論テーマ・特集 ----
 
-  async listNews(limit = 3): Promise<NewsItem[]> {
+  /** ニュースの行。関連作品は、その社会問題の公開中の作品 */
+  private newsSelect(where: PendingQuery<Row[]>, limit: number, offset = 0) {
     const { sql } = this;
-    const rows = await sql<{ id: string; title: string; published_at: Date; issue_id: string | null; work_ids: string[] }[]>`
-      select n.id, n.title, n.published_at, n.issue_id,
-             coalesce(array_agg(nw.work_id order by nw.work_id) filter (where nw.work_id is not null), '{}') as work_ids
+    return sql<NewsRow[]>`
+      select n.id, n.title, n.url, n.publisher, n.published_at, n.issue_id, n.status, n.matched_keywords, n.fetched_at,
+             i.title as issue_title, i.slug as issue_slug, i.category_id, f.name as feed_name,
+             coalesce((select array_agg(w.id order by w.published_at desc) from works w
+                       where w.issue_id = n.issue_id and w.status = 'published'), '{}') as work_ids
       from news_items n
-      left join news_item_works nw
-        on nw.news_id = n.id and exists (select 1 from works w where w.id = nw.work_id and w.status = 'published')
-      group by n.id
-      order by n.published_at desc
-      limit ${limit}
+      left join issues i on i.id = n.issue_id
+      left join news_feeds f on f.id = n.feed_id
+      where ${where}
+      order by n.published_at desc, n.id
+      limit ${limit} offset ${offset}
     `;
-    return rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      publishedAt: iso(r.published_at),
-      issueId: r.issue_id ?? "",
-      relatedWorkIds: r.work_ids,
-    }));
+  }
+
+  async listNews(limit = 3): Promise<NewsItem[]> {
+    return (await this.newsSelect(this.sql`n.status = 'approved'`, limit)).map(toNewsItem);
+  }
+
+  async listNewsForIssue(issueId: string, limit = 5): Promise<NewsItem[]> {
+    if (!isUuid(issueId)) return [];
+    return (await this.newsSelect(this.sql`n.status = 'approved' and n.issue_id = ${issueId}`, limit)).map(toNewsItem);
+  }
+
+  async listNewsPage(q: NewsQuery): Promise<Paginated<NewsListItem>> {
+    const { sql } = this;
+    // 社会問題が非公開になったニュースは出さない
+    const conds = [sql`n.status = 'approved'`, sql`i.status = 'published'`];
+    if (q.categoryId) conds.push(sql`i.category_id = ${q.categoryId}`);
+    if (q.issueId) conds.push(isUuid(q.issueId) ? sql`n.issue_id = ${q.issueId}` : sql`false`);
+    if (q.q) conds.push(sql`n.title ilike ${likePattern(q.q)}`);
+    const where = this.and(conds);
+    const [{ total }] = await sql<{ total: number }[]>`
+      select count(*)::int as total from news_items n join issues i on i.id = n.issue_id where ${where}
+    `;
+    const perPage = q.perPage ?? 20;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const rows = await this.newsSelect(where, perPage, (page - 1) * perPage);
+    return {
+      items: rows.map((r) => ({
+        ...toNewsItem(r),
+        issueTitle: r.issue_title ?? "",
+        issueSlug: r.issue_slug ?? "",
+        categoryId: r.category_id ?? "politics",
+      })),
+      total,
+      page,
+      perPage,
+      totalPages,
+    };
   }
 
   private async loadPolls(filter: { id?: string; activeOnly?: boolean } = {}): Promise<Poll[]> {
@@ -1100,5 +1197,77 @@ export class PostgresRepository implements Repository {
       actorName: r.actor_name,
       createdAt: iso(r.created_at),
     }));
+  }
+
+  // ---- ニュースの取り込みと運営の確認 ----
+
+  async listNewsForAdmin(q: { status?: NewsStatus; page?: number; perPage?: number }): Promise<Paginated<AdminNewsItem>> {
+    const { sql } = this;
+    const status = q.status ?? "pending";
+    const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from news_items where status = ${status}::news_status`;
+    const perPage = q.perPage ?? 30;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(Math.max(1, q.page ?? 1), totalPages);
+    const rows = await this.newsSelect(sql`n.status = ${status}::news_status`, perPage, (page - 1) * perPage);
+    return { items: rows.map(toAdminNews), total, page, perPage, totalPages };
+  }
+
+  async countNewsByStatus() {
+    const rows = await this.sql<{ status: NewsStatus; n: number }[]>`select status, count(*)::int as n from news_items group by status`;
+    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    for (const r of rows) counts[r.status] = r.n;
+    return counts;
+  }
+
+  async reviewNews(newsId: string, status: NewsStatus, actorUserId: string, issueId?: string): Promise<AdminNewsItem> {
+    const { sql } = this;
+    if (!isUuid(newsId)) throw new NotFoundError("news");
+    if (issueId !== undefined && !isUuid(issueId)) throw new NotFoundError("issue");
+    const updated = await sql`
+      update news_items
+      set status = ${status}::news_status,
+          issue_id = ${issueId ? sql`${issueId}::uuid` : sql`issue_id`},
+          reviewed_by = ${isUuid(actorUserId) ? actorUserId : null},
+          reviewed_at = now()
+      where id = ${newsId}
+      returning id
+    `;
+    if (updated.length === 0) throw new NotFoundError("news");
+    const [row] = await this.newsSelect(sql`n.id = ${newsId}`, 1);
+    return toAdminNews(row);
+  }
+
+  async listNewsFeeds(): Promise<NewsFeed[]> {
+    return (await this.sql<FeedRow[]>`select * from news_feeds order by created_at, name`).map(toFeed);
+  }
+
+  async addNewsFeed(feed: { name: string; publisher: string; url: string }): Promise<NewsFeed> {
+    const [r] = await this.sql<FeedRow[]>`
+      insert into news_feeds (name, publisher, url) values (${feed.name}, ${feed.publisher}, ${feed.url})
+      returning *
+    `;
+    return toFeed(r);
+  }
+
+  async setNewsFeedActive(feedId: string, active: boolean): Promise<NewsFeed> {
+    if (!isUuid(feedId)) throw new NotFoundError("feed");
+    const [r] = await this.sql<FeedRow[]>`update news_feeds set active = ${active} where id = ${feedId} returning *`;
+    if (!r) throw new NotFoundError("feed");
+    return toFeed(r);
+  }
+
+  async ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult> {
+    // 外部の取得処理と同じ関数（ingest_news）を使う。結び付けのルールを1か所にするため
+    const payload = items.map((it) => ({
+      title: it.title,
+      url: it.url,
+      published_at: it.publishedAt ?? null,
+      description: it.description ?? null,
+      publisher: it.publisher ?? null,
+    }));
+    const [r] = await this.sql<IngestResult[]>`
+      select inserted, duplicates, unmatched, invalid from ingest_news(${this.sql.json(payload)}, ${feedUrl ?? null})
+    `;
+    return r;
   }
 }

@@ -2,6 +2,14 @@ import { monthKey } from "@/lib/billing";
 import type {
   AdminComment,
   AdminCommentQuery,
+  AdminNewsItem,
+  IngestNewsItem,
+  IngestResult,
+  NewsFeed,
+  NewsItem,
+  NewsListItem,
+  NewsQuery,
+  NewsStatus,
   AdminWorkQuery,
   CategoryId,
   Comment,
@@ -32,6 +40,7 @@ import {
 import { weekOverWeek } from "@/lib/attention";
 import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
 import { discussionCount, votesByIssue } from "@/lib/discussion";
+import { matchIssue } from "@/lib/news-match";
 import * as data from "./mock-data";
 import type { Repository } from "./types";
 
@@ -39,6 +48,17 @@ const DAY = 24 * 60 * 60 * 1000;
 const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
 
 type StoredComment = Comment & { status: CommentStatus; deletedAt?: string };
+
+type StoredNews = Omit<AdminNewsItem, "relatedWorkIds" | "issueTitle" | "feedName"> & { feedId: string | null };
+
+/** 取得元の初期値（DB 版はマイグレーション 20261216000000_news.sql で入れる） */
+const DEFAULT_FEEDS: [string, string][] = [
+  ["NHK 政治", "cat4"],
+  ["NHK 経済", "cat5"],
+  ["NHK 社会", "cat1"],
+  ["NHK 国際", "cat6"],
+  ["NHK 科学・文化", "cat3"],
+];
 
 function paginate<T>(list: T[], page = 1, perPage = 20) {
   const totalPages = Math.max(1, Math.ceil(list.length / perPage));
@@ -58,6 +78,25 @@ export class MockRepository implements Repository {
   private follows = new Set<string>(); // `${userId}:${creatorId}`
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
+  private news: StoredNews[] = data.news.map((n) => ({
+    id: n.id,
+    title: n.title,
+    publishedAt: n.publishedAt,
+    issueId: n.issueId,
+    status: "approved" as const,
+    feedId: null,
+    matchedKeywords: [],
+    fetchedAt: n.publishedAt,
+  }));
+  private feeds: NewsFeed[] = DEFAULT_FEEDS.map(([name, cat], i) => ({
+    id: `feed-${i + 1}`,
+    name,
+    publisher: "NHK",
+    url: `https://news.web.nhk/n-data/conf/na/rss/${cat}.xml`,
+    active: true,
+    lastFetchedAt: null,
+    lastResult: null,
+  }));
 
   constructor() {
     // サンプルの削除済みの作品は、起動した時点で削除したものとして扱う
@@ -272,9 +311,49 @@ export class MockRepository implements Repository {
     return this.creatorStats(id);
   }
 
+  /** ニュースの関連作品は、その社会問題の公開中の作品 */
+  private toNewsItem(n: StoredNews): NewsItem {
+    return {
+      id: n.id,
+      title: n.title,
+      publishedAt: n.publishedAt,
+      issueId: n.issueId,
+      url: n.url,
+      publisher: n.publisher,
+      relatedWorkIds: this.published()
+        .filter((w) => w.issueId === n.issueId)
+        .map((w) => w.id),
+    };
+  }
+
+  private approvedNews() {
+    return this.news.filter((n) => n.status === "approved").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
+
   async listNews(limit = 3) {
-    const published = new Set(this.published().map((w) => w.id));
-    return data.news.slice(0, limit).map((n) => ({ ...n, relatedWorkIds: n.relatedWorkIds.filter((id) => published.has(id)) }));
+    return this.approvedNews()
+      .slice(0, limit)
+      .map((n) => this.toNewsItem(n));
+  }
+
+  async listNewsPage(q: NewsQuery) {
+    const needle = q.q?.toLowerCase();
+    const list: NewsListItem[] = this.approvedNews().flatMap((n) => {
+      const issue = data.issues.find((i) => i.id === n.issueId);
+      if (!issue) return [];
+      if (q.categoryId && issue.categoryId !== q.categoryId) return [];
+      if (q.issueId && n.issueId !== q.issueId) return [];
+      if (needle && !n.title.toLowerCase().includes(needle)) return [];
+      return [{ ...this.toNewsItem(n), issueTitle: issue.title, issueSlug: issue.slug, categoryId: issue.categoryId }];
+    });
+    return paginate(list, q.page, q.perPage ?? 20);
+  }
+
+  async listNewsForIssue(issueId: string, limit = 5) {
+    return this.approvedNews()
+      .filter((n) => n.issueId === issueId)
+      .slice(0, limit)
+      .map((n) => this.toNewsItem(n));
   }
 
   async getActivePoll() {
@@ -521,5 +600,100 @@ export class MockRepository implements Repository {
 
   async listModerationActions(opts: { limit?: number; targetId?: string } = {}) {
     return this.moderationLog.filter((a) => !opts.targetId || a.targetId === opts.targetId).slice(0, opts.limit ?? 50);
+  }
+
+  // ---- ニュースの取り込みと運営の確認 ----
+
+  private toAdminNews(n: StoredNews): AdminNewsItem {
+    return {
+      ...n,
+      ...this.toNewsItem(n),
+      issueTitle: data.issues.find((i) => i.id === n.issueId)?.title ?? "",
+      feedName: this.feeds.find((f) => f.id === n.feedId)?.name ?? null,
+    };
+  }
+
+  async listNewsForAdmin(q: { status?: NewsStatus; page?: number; perPage?: number }) {
+    const status = q.status ?? "pending";
+    const list = this.news.filter((n) => n.status === status).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    const page = paginate(list, q.page, q.perPage);
+    return { ...page, items: page.items.map((n) => this.toAdminNews(n)) };
+  }
+
+  async countNewsByStatus() {
+    const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+    for (const n of this.news) counts[n.status] += 1;
+    return counts;
+  }
+
+  async reviewNews(newsId: string, status: NewsStatus, _actorUserId: string, issueId?: string) {
+    const n = this.news.find((x) => x.id === newsId);
+    if (!n) throw new Error("news not found");
+    if (issueId) {
+      if (!data.issues.some((i) => i.id === issueId)) throw new Error("issue not found");
+      n.issueId = issueId;
+    }
+    n.status = status;
+    return this.toAdminNews(n);
+  }
+
+  async listNewsFeeds() {
+    return [...this.feeds];
+  }
+
+  async addNewsFeed(feed: { name: string; publisher: string; url: string }) {
+    if (this.feeds.some((f) => f.url === feed.url)) throw new Error("feed exists");
+    const f: NewsFeed = { ...feed, id: this.nextId("feed"), active: true, lastFetchedAt: null, lastResult: null };
+    this.feeds.push(f);
+    return f;
+  }
+
+  async setNewsFeedActive(feedId: string, active: boolean) {
+    const f = this.feeds.find((x) => x.id === feedId);
+    if (!f) throw new Error("feed not found");
+    f.active = active;
+    return f;
+  }
+
+  async ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult> {
+    const feed = feedUrl ? this.feeds.find((f) => f.url === feedUrl) : undefined;
+    const targets = data.issues.map((i) => ({ id: i.id, tags: i.tags, updatedAt: i.updatedAt }));
+    const result: IngestResult = { inserted: 0, duplicates: 0, unmatched: 0, invalid: 0 };
+    for (const it of items) {
+      const title = it.title?.trim();
+      const url = it.url?.trim();
+      if (!title || !url || !/^https?:\/\//.test(url)) {
+        result.invalid += 1;
+        continue;
+      }
+      if (this.news.some((n) => n.url === url)) {
+        result.duplicates += 1;
+        continue;
+      }
+      const match = matchIssue(`${title} ${it.description ?? ""}`, targets);
+      if (!match) {
+        result.unmatched += 1;
+        continue;
+      }
+      const now = new Date().toISOString();
+      this.news.push({
+        id: this.nextId("n"),
+        title: title.slice(0, 300),
+        url,
+        publisher: it.publisher || feed?.publisher,
+        publishedAt: it.publishedAt && !Number.isNaN(Date.parse(it.publishedAt)) ? new Date(it.publishedAt).toISOString() : now,
+        issueId: match.issueId,
+        status: "pending",
+        feedId: feed?.id ?? null,
+        matchedKeywords: match.keywords,
+        fetchedAt: now,
+      });
+      result.inserted += 1;
+    }
+    if (feed) {
+      feed.lastFetchedAt = new Date().toISOString();
+      feed.lastResult = { ...result };
+    }
+    return result;
   }
 }

@@ -1,6 +1,7 @@
 import type {
   AdminComment,
   AdminCommentQuery,
+  AdminNewsItem,
   AdminWorkQuery,
   Category,
   CategoryId,
@@ -11,10 +12,16 @@ import type {
   CreatorWithStats,
   Feature,
   IssueSort,
+  IngestNewsItem,
+  IngestResult,
   IssueWithStats,
   ModerationAction,
   NewWorkInput,
+  NewsFeed,
   NewsItem,
+  NewsListItem,
+  NewsQuery,
+  NewsStatus,
   Paginated,
   Poll,
   User,
@@ -73,7 +80,12 @@ export interface Repository {
   listCreators(opts?: { limit?: number }): Promise<CreatorWithStats[]>;
   getCreator(id: string): Promise<CreatorWithStats | null>;
 
+  /** 表示を承認したニュース（新しい順）。関連作品は、その社会問題の公開中の作品 */
   listNews(limit?: number): Promise<NewsItem[]>;
+  /** 社会問題に結び付いた、表示を承認したニュース（作品ページの「関連ニュース」。新しい順） */
+  listNewsForIssue(issueId: string, limit?: number): Promise<NewsItem[]>;
+  /** ニュースの一覧ページ。表示を承認したものを、カテゴリ・社会問題・見出しで絞り込む（新しい順） */
+  listNewsPage(query: NewsQuery): Promise<Paginated<NewsListItem>>;
   /** 投票受付中のテーマ（なければ null） */
   getActivePoll(): Promise<Poll | null>;
   /** すべてのテーマ（新しい順）。締め切り済みの結果は「市民の関心」の判定に使う */
@@ -133,4 +145,19 @@ export interface Repository {
   moderateComment(commentId: string, action: CommentModeration, actorUserId: string, reason?: string): Promise<AdminComment>;
   /** 運営の操作履歴（新しい順） */
   listModerationActions(opts?: { limit?: number; targetId?: string }): Promise<ModerationAction[]>;
+
+  // ---- ニュースの取り込みと運営の確認（docs/news.md。権限判定は呼び出し側） ----
+  /** 状態ごとのニュース（新しい順） */
+  listNewsForAdmin(query: { status?: NewsStatus; page?: number; perPage?: number }): Promise<Paginated<AdminNewsItem>>;
+  countNewsByStatus(): Promise<Record<NewsStatus, number>>;
+  /** 表示する・しない・確認待ちに戻す。issueId を渡すと、結び付ける社会問題も変える */
+  reviewNews(newsId: string, status: NewsStatus, actorUserId: string, issueId?: string): Promise<AdminNewsItem>;
+  listNewsFeeds(): Promise<NewsFeed[]>;
+  addNewsFeed(feed: { name: string; publisher: string; url: string }): Promise<NewsFeed>;
+  setNewsFeedActive(feedId: string, active: boolean): Promise<NewsFeed>;
+  /**
+   * ニュースを登録する（DB 版は ingest_news()）。社会問題のタグで結び付け、当てはまらないものと
+   * すでにある URL は登録しない。登録したものは確認待ち
+   */
+  ingestNews(items: IngestNewsItem[], feedUrl?: string): Promise<IngestResult>;
 }

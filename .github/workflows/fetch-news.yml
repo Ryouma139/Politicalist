@@ -1,0 +1,35 @@
+# ニュースを毎朝取得して Supabase に登録する（docs/news.md）
+# 必要な Secrets（リポジトリの Settings → Secrets and variables → Actions）:
+#   SUPABASE_URL         Supabase のプロジェクトの URL（https://xxxx.supabase.co）
+#   SUPABASE_SECRET_KEY  秘密キー（sb_secret_… または service_role）
+name: ニュースの取得
+
+on:
+  schedule:
+    # 毎日 6:00（日本時間）= 21:00（UTC、前日）。GitHub の混み具合で数分〜数十分遅れることがある
+    - cron: "0 21 * * *"
+  # Actions の画面から手で動かせるようにする
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fetch-news
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run news:fetch
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

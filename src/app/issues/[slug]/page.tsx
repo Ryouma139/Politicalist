@@ -310,6 +310,12 @@ export default async function IssueDetailPage({ params }: Props) {
                 {issue.discussionCount.toLocaleString("ja-JP")} 件
                 <span className="muted small">（コメント＋投票）</span>
               </dd>
+              <dt>ニュース</dt>
+              <dd>
+                <Link href={`/news?issue=${issue.id}`} className="link-more">
+                  関連ニュースを見る →
+                </Link>
+              </dd>
               <dt>登録日</dt>
               <dd>{formatDate(issue.createdAt)}</dd>
               <dt>最終更新</dt>

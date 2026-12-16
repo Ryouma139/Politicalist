@@ -11,12 +11,13 @@ export async function requireAdmin(next: string): Promise<User> {
   return user!;
 }
 
-export type AdminSection = "overview" | "works" | "comments" | "creators";
+export type AdminSection = "overview" | "works" | "comments" | "news" | "creators";
 
 const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
   { id: "overview", label: "概要", href: "/admin" },
   { id: "works", label: "作品", href: "/admin/works" },
   { id: "comments", label: "コメント", href: "/admin/comments" },
+  { id: "news", label: "ニュース", href: "/admin/news" },
   { id: "creators", label: "クリエイター", href: "/admin/creators" },
 ];
 
@@ -54,11 +55,27 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "err-stale": { text: "状態が変わっていたため、操作できませんでした（別の運営スタッフが先に操作した可能性があります）。一覧を確認してください。", error: true },
   "err-invalid": { text: "操作の指定が正しくありません。", error: true },
   "err-failed": { text: "操作できませんでした。時間をおいてもう一度お試しください。", error: true },
+  "ok-news-approved": { text: "表示するようにしました。関連する社会問題の作品ページに出ます。" },
+  "ok-news-rejected": { text: "表示しないようにしました。" },
+  "ok-news-pending": { text: "確認待ちに戻しました。" },
+  "ok-feed-add": { text: "取得元を追加しました。次の取得から使われます。" },
+  "ok-feed-update": { text: "取得元を更新しました。" },
+  "err-feed": { text: "取得元を追加できませんでした。名前・発行元（50文字まで）と、RSS の URL（http:// か https:// で始まる）を確認してください。", error: true },
+  "err-feed-empty": { text: "その URL からニュースを読み取れませんでした。RSS の URL か確認してください。", error: true },
 };
+
+/** 「今すぐ取得」の結果（msg=fetch:登録:重複:該当なし:失敗した取得元の数） */
+function fetchMessage(msg: string) {
+  const [, ins, dup, unm, failed] = msg.split(":").map(Number);
+  return {
+    text: `取得しました。新しく登録 ${ins}件（確認待ち）・登録済み ${dup}件・社会問題に当てはまらない ${unm}件${failed ? `。${failed}件の取得元は読めませんでした` : ""}。`,
+    error: false,
+  };
+}
 
 /** 操作した後のお知らせ（URL の ?msg=） */
 export function AdminNotice({ msg }: { msg?: string }) {
-  const m = msg ? MESSAGES[msg] : undefined;
+  const m = msg ? (msg.startsWith("fetch:") ? fetchMessage(msg) : MESSAGES[msg]) : undefined;
   if (!m) return null;
   return (
     <p className={`notice ${m.error ? "notice-error" : "notice-success"}`} role="status">
