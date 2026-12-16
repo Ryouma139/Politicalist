@@ -6,6 +6,7 @@ import { permissionStatus } from "@/lib/creator-permission";
 import { formatDateTime } from "@/lib/format";
 import { actionLabels } from "@/lib/moderation";
 import { getRepository } from "@/lib/repository";
+import { CANDIDATE_LOW } from "@/lib/polls";
 import { systemEventLabels, toActivities } from "@/lib/system-events";
 import type { ModerationAction } from "@/lib/types";
 
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "運営管理" };
 export default async function AdminOverviewPage() {
   await requireAdmin("/admin");
   const repo = getRepository();
-  const [works, comments, news, apps, creators, log, systemEvents] = await Promise.all([
+  const [works, comments, news, apps, creators, log, systemEvents, candidates] = await Promise.all([
     repo.countWorksByStatus(),
     repo.countCommentsByStatus(),
     repo.countNewsByStatus(),
@@ -22,6 +23,7 @@ export default async function AdminOverviewPage() {
     repo.listCreators(),
     repo.listModerationActions({ limit: 20 }),
     repo.listSystemEvents({ limit: 100 }),
+    repo.listPollCandidates(),
   ]);
   // 運営の操作と自動処理を、日時の新しい順に混ぜて出す
   type Row = { at: string; op: ModerationAction; sys?: never } | { at: string; sys: ReturnType<typeof toActivities>[number]; op?: never };
@@ -39,6 +41,7 @@ export default async function AdminOverviewPage() {
     { label: "非公開・差し戻し", value: works.hidden + works.rejected, href: "/admin/works?status=hidden" },
     { label: "非表示のコメント", value: comments.hidden, href: "/admin/comments?status=hidden" },
     { label: "確認待ちのニュース", value: news.pending, href: "/admin/news?status=pending", attention: news.pending > 0 },
+    { label: "議論テーマの候補（残り）", value: candidates.length, href: "/admin/polls#candidates", attention: candidates.length <= CANDIDATE_LOW },
     { label: "審査中のクリエイター登録", value: apps.pending, href: "/admin/creators#applications", attention: apps.pending > 0 },
     { label: "投稿できないクリエイター", value: flagged, href: "/admin/creators", attention: flagged > 0 },
   ];

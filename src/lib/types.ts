@@ -147,8 +147,8 @@ export interface Creator {
 
 // ---- 自動処理の記録（運営画面の「最近の操作」。docs/moderation.md） ----
 
-/** purge: 削除済みの完全削除 / news_ingest: ニュースの取り込み */
-export type SystemEventKind = "purge" | "news_ingest";
+/** purge: 削除済みの完全削除 / news_ingest: ニュースの取り込み / poll_schedule: 議論テーマの自動準備 */
+export type SystemEventKind = "purge" | "news_ingest" | "poll_schedule";
 /** 誰が動かしたか。pg_cron / github_actions / admin（運営画面）/ manual（手で実行）/ api */
 export type SystemEventSource = "pg_cron" | "github_actions" | "admin" | "manual" | "api";
 
@@ -362,6 +362,35 @@ export interface Poll {
   startsAt: string;
   endsAt: string;
 }
+
+/** 運営が作る議論テーマ（/admin/polls。docs/debate.md 5章） */
+export interface NewPollInput {
+  title: string;
+  question: string;
+  /** 受付の開始と終了（終了の時刻は含まない） */
+  startsAt: string;
+  endsAt: string;
+  /** その他以外の選択肢。issueIds は「市民の関心」として結び付ける社会問題 */
+  options: { label: string; issueIds: string[] }[];
+  /** 最後に「その他」を付けるか */
+  includeOther: boolean;
+}
+
+/** 議論テーマの候補（毎晩、翌日のテーマがなければ上から1件ずつテーマになる。docs/debate.md 6章） */
+export type NewPollCandidateInput = Omit<NewPollInput, "startsAt" | "endsAt">;
+
+export interface PollCandidate extends NewPollCandidateInput {
+  id: string;
+  /** 小さいものから使う */
+  sortOrder: number;
+  /** テーマにした日時（未使用なら undefined） */
+  usedAt?: string;
+  usedPollId?: string;
+  createdAt: string;
+}
+
+/** 翌日のテーマの準備の結果。created: 候補から作った / extended: 受付中のテーマを延ばした / exists: すでにあった / none: 用意できなかった */
+export type PollScheduleResult = "created" | "extended" | "exists" | "none";
 
 /** 締め切った議論テーマで、その他以外の選択肢が過半数を得た結果（lib/citizen-interest.ts） */
 export interface CitizenInterest {

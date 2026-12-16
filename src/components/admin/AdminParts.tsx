@@ -11,13 +11,14 @@ export async function requireAdmin(next: string): Promise<User> {
   return user!;
 }
 
-export type AdminSection = "overview" | "works" | "comments" | "news" | "creators";
+export type AdminSection = "overview" | "works" | "comments" | "news" | "polls" | "creators";
 
 const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
   { id: "overview", label: "概要", href: "/admin" },
   { id: "works", label: "作品", href: "/admin/works" },
   { id: "comments", label: "コメント", href: "/admin/comments" },
   { id: "news", label: "ニュース", href: "/admin/news" },
+  { id: "polls", label: "議論", href: "/admin/polls" },
   { id: "creators", label: "クリエイター", href: "/admin/creators" },
 ];
 
@@ -55,6 +56,15 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "err-stale": { text: "状態が変わっていたため、操作できませんでした（別の運営スタッフが先に操作した可能性があります）。一覧を確認してください。", error: true },
   "err-invalid": { text: "操作の指定が正しくありません。", error: true },
   "err-failed": { text: "操作できませんでした。時間をおいてもう一度お試しください。", error: true },
+  "ok-poll-create": { text: "議論テーマを作りました。開始日の 0:00 から投票を受け付けます。" },
+  "ok-poll-delete": { text: "議論テーマを削除しました。" },
+  "err-poll-started": { text: "受付が始まったテーマは削除できません（票と「市民の関心」の元になるため）。", error: true },
+  "ok-candidate-add": { text: "候補を足しました。翌日のテーマがない夜に、上から順にテーマになります。" },
+  "ok-candidate-delete": { text: "候補を消しました。" },
+  "ok-schedule-created": { text: "候補から明日のテーマを作りました。" },
+  "ok-schedule-extended": { text: "候補がないため、受付中のテーマを明日まで延ばしました。" },
+  "ok-schedule-exists": { text: "明日のテーマはすでにあります。何も変えていません。" },
+  "ok-schedule-none": { text: "候補がなく、延ばせる受付中のテーマもないため、明日のテーマを用意できませんでした。候補を足すか、日付を決めてテーマを作ってください。", error: true },
   "ok-app-approve": { text: "承認しました。申請した人はクリエイターになり、作品を投稿できるようになりました。" },
   "ok-app-reject": { text: "却下しました。理由は申請した人の申請ページに表示されます。" },
   "err-app-not-member": { text: "申請した人が一般ユーザーではなくなっているため、承認できませんでした（すでにクリエイターか運営です）。却下してください。", error: true },

@@ -19,6 +19,10 @@ import type {
   IngestResult,
   IssueWithStats,
   ModerationAction,
+  NewPollCandidateInput,
+  NewPollInput,
+  PollCandidate,
+  PollScheduleResult,
   NewWorkInput,
   NewsFeed,
   NewsItem,
@@ -50,6 +54,14 @@ export class PaymentRequiredError extends Error {
   constructor(readonly status: RuleStatus) {
     super("payment_required");
     this.name = "PaymentRequiredError";
+  }
+}
+
+/** 議論テーマの作成・削除で、条件に合わないときのエラー */
+export class PollError extends Error {
+  constructor(readonly code: "overlap" | "started" | "not_found") {
+    super(code);
+    this.name = "PollError";
   }
 }
 
@@ -107,6 +119,25 @@ export interface Repository {
   /** 1ユーザー1票。投票済み・受付期間外ならエラー */
   vote(pollId: string, optionId: string, userId: string): Promise<Poll>;
   getUserVote(pollId: string, userId: string): Promise<string | null>;
+  /**
+   * 運営が議論テーマを作る（権限判定は呼び出し側）。受付期間がほかのテーマと重なるときは PollError("overlap")
+   */
+  createPoll(input: NewPollInput, actorUserId: string): Promise<Poll>;
+  /** まだ始まっていないテーマだけ消せる。始まっていたら PollError("started") */
+  deletePoll(pollId: string): Promise<void>;
+  /** 議論テーマの候補。未使用は使う順、使用済みは使った新しい順 */
+  listPollCandidates(opts?: { used?: boolean; limit?: number }): Promise<PollCandidate[]>;
+  /** 候補を最後に足す */
+  addPollCandidate(input: NewPollCandidateInput, actorUserId: string): Promise<PollCandidate>;
+  /** 未使用の候補だけ消せる */
+  deletePollCandidate(candidateId: string): Promise<void>;
+  /** 未使用の候補の順番を1つ上げる・下げる */
+  movePollCandidate(candidateId: string, direction: "up" | "down"): Promise<void>;
+  /**
+   * 翌日のテーマを用意する（毎晩 23:30 の自動処理と同じ。DB 版は schedule_next_poll()）。
+   * 翌日のテーマがなければ候補から作り、候補がなければ受付中のテーマを延ばす
+   */
+  schedulePoll(source: SystemEventSource): Promise<PollScheduleResult>;
   getCurrentFeature(): Promise<Feature | null>;
 
   // ---- ユーザー ----

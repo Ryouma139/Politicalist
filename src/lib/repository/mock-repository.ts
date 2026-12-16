@@ -22,6 +22,10 @@ import type {
   CreatorWithStats,
   IssueWithStats,
   ModerationAction,
+  NewPollCandidateInput,
+  NewPollInput,
+  PollCandidate,
+  PollScheduleResult,
   NewWorkInput,
   Paginated,
   Poll,
@@ -47,8 +51,9 @@ import { weekOverWeek } from "@/lib/attention";
 import { citizenInterests, isPollOpen } from "@/lib/citizen-interest";
 import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { matchIssue } from "@/lib/news-match";
+import { addDays, jstDate, jstDayStart } from "@/lib/polls";
 import * as data from "./mock-data";
-import { CreatorApplicationError, type Repository } from "./types";
+import { CreatorApplicationError, PollError, type Repository } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
 const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
@@ -85,6 +90,7 @@ export class MockRepository implements Repository {
   private comments: StoredComment[] = data.comments.map((c) => ({ ...c, status: "visible" as const }));
   private moderationLog: ModerationAction[] = [];
   private applications: CreatorApplication[] = [];
+  private pollCandidates: PollCandidate[] = [];
   /** 自動処理の記録（DB 版の system_events） */
   private systemEvents: SystemEvent[] = [];
   /** 起動してから数えた社会問題の閲覧数（サンプルの日次データとは別に足す） */
@@ -376,6 +382,102 @@ export class MockRepository implements Repository {
 
   async getActivePoll() {
     return this.polls.find((p) => isPollOpen(p)) ?? null;
+  }
+
+  async createPoll(input: NewPollInput) {
+    const overlap = this.polls.some((p) => p.startsAt < input.endsAt && input.startsAt < p.endsAt);
+    if (overlap) throw new PollError("overlap");
+    const id = this.nextId("p");
+    const poll: Poll = {
+      id,
+      title: input.title,
+      question: input.question,
+      startsAt: new Date(input.startsAt).toISOString(),
+      endsAt: new Date(input.endsAt).toISOString(),
+      options: [
+        ...input.options.map((o, i) => ({ id: `${id}-o${i + 1}`, label: o.label, votes: 0, issueIds: o.issueIds })),
+        ...(input.includeOther ? [{ id: `${id}-other`, label: "その他", votes: 0, issueIds: [], isOther: true }] : []),
+      ],
+    };
+    this.polls.push(poll);
+    return poll;
+  }
+
+  async deletePoll(pollId: string) {
+    const i = this.polls.findIndex((p) => p.id === pollId);
+    if (i < 0) throw new PollError("not_found");
+    if (new Date(this.polls[i].startsAt).getTime() <= Date.now()) throw new PollError("started");
+    this.polls.splice(i, 1);
+  }
+
+  // ---- 議論テーマの候補と毎日の自動準備 ----
+
+  async listPollCandidates(opts: { used?: boolean; limit?: number } = {}) {
+    const list = opts.used
+      ? this.pollCandidates.filter((c) => c.usedAt).sort((a, b) => b.usedAt!.localeCompare(a.usedAt!))
+      : this.pollCandidates.filter((c) => !c.usedAt).sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+    return list.slice(0, opts.limit ?? 100);
+  }
+
+  async addPollCandidate(input: NewPollCandidateInput) {
+    const unused = this.pollCandidates.filter((c) => !c.usedAt);
+    const c: PollCandidate = {
+      ...input,
+      id: this.nextId("pc"),
+      sortOrder: unused.reduce((m, x) => Math.max(m, x.sortOrder), 0) + 1,
+      createdAt: new Date().toISOString(),
+    };
+    this.pollCandidates.push(c);
+    return c;
+  }
+
+  async deletePollCandidate(candidateId: string) {
+    const i = this.pollCandidates.findIndex((c) => c.id === candidateId && !c.usedAt);
+    if (i < 0) throw new PollError("not_found");
+    this.pollCandidates.splice(i, 1);
+  }
+
+  async movePollCandidate(candidateId: string, direction: "up" | "down") {
+    const list = await this.listPollCandidates({ limit: 10_000 });
+    const i = list.findIndex((c) => c.id === candidateId);
+    if (i < 0) throw new PollError("not_found");
+    const j = direction === "up" ? i - 1 : i + 1;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((c, k) => (c.sortOrder = k + 1));
+  }
+
+  async schedulePoll(source: SystemEventSource): Promise<PollScheduleResult> {
+    const tomorrow = addDays(jstDate(), 1);
+    const tStart = jstDayStart(tomorrow);
+    const tEnd = jstDayStart(addDays(tomorrow, 1));
+    const log = (summary: Record<string, string | number>, status: "success" | "failure" = "success", message?: string) =>
+      this.pushEvent({ kind: "poll_schedule", status, source, summary: { date: tomorrow, ...summary }, message });
+
+    const existing = this.polls.find((p) => p.startsAt < tEnd && tStart < p.endsAt);
+    if (existing) {
+      log({ action: "exists", question: existing.question });
+      return "exists";
+    }
+    const [cand] = await this.listPollCandidates({ limit: 1 });
+    if (cand) {
+      const poll = await this.createPoll({ ...cand, startsAt: tStart, endsAt: tEnd });
+      cand.usedAt = new Date().toISOString();
+      cand.usedPollId = poll.id;
+      log({ action: "created", question: cand.question, remaining: (await this.listPollCandidates()).length });
+      return "created";
+    }
+    const now = Date.now();
+    const open = this.polls
+      .filter((p) => new Date(p.startsAt).getTime() <= now && now < new Date(p.endsAt).getTime())
+      .sort((a, b) => b.endsAt.localeCompare(a.endsAt))[0];
+    if (open) {
+      open.endsAt = tEnd;
+      log({ action: "extended", question: open.question });
+      return "extended";
+    }
+    log({ action: "none" }, "failure", "候補がなく、延ばせる受付中のテーマもないため、翌日のテーマを用意できませんでした");
+    return "none";
   }
 
   async listPolls() {

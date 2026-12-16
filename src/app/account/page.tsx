@@ -109,6 +109,11 @@ export default async function AccountPage({
                   </Link>
                 </li>
                 <li>
+                  <Link href="/admin/polls" className="link-more">
+                    議論テーマを作る →
+                  </Link>
+                </li>
+                <li>
                   <Link href="/admin/creators" className="link-more">
                     クリエイター登録の審査・作成権限の管理 →
                   </Link>

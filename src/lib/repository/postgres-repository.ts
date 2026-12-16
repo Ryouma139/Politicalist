@@ -42,6 +42,10 @@ import type {
   IssueWithStats,
   KeyStat,
   ModerationAction,
+  NewPollCandidateInput,
+  NewPollInput,
+  PollCandidate,
+  PollScheduleResult,
   NewWorkInput,
   NewsItem,
   Paginated,
@@ -58,7 +62,7 @@ import type {
   WorkType,
   WorkWithRelations,
 } from "@/lib/types";
-import { CreatorApplicationError, PaymentRequiredError, type Repository } from "./types";
+import { CreatorApplicationError, PaymentRequiredError, PollError, type Repository } from "./types";
 
 type Db = Sql | TransactionSql;
 
@@ -729,6 +733,122 @@ export class PostgresRepository implements Repository {
     }
     const [poll] = await this.loadPolls({ id: pollId });
     return poll;
+  }
+
+  async createPoll(input: NewPollInput, actorUserId: string): Promise<Poll> {
+    const actor = isUuid(actorUserId) ? actorUserId : null;
+    const id = await this.sql.begin(async (tx) => {
+      // 期間が重なるテーマを同時に2つ作らないよう、確かめてから入れるまで、ほかの作成を待たせる
+      await tx`lock table polls in share row exclusive mode`;
+      const [overlap] = await tx`
+        select 1 from polls where starts_at < ${input.endsAt}::timestamptz and ${input.startsAt}::timestamptz < ends_at
+      `;
+      if (overlap) throw new PollError("overlap");
+      const [p] = await tx<{ id: string }[]>`
+        insert into polls (title, question, starts_at, ends_at, created_by)
+        values (${input.title}, ${input.question}, ${input.startsAt}, ${input.endsAt}, ${actor})
+        returning id
+      `;
+      const options = [...input.options.map((o) => ({ ...o, isOther: false })), ...(input.includeOther ? [{ label: "その他", issueIds: [], isOther: true }] : [])];
+      for (const [i, o] of options.entries()) {
+        const [opt] = await tx<{ id: string }[]>`
+          insert into poll_options (poll_id, label, is_other, sort_order) values (${p.id}, ${o.label}, ${o.isOther}, ${i}) returning id
+        `;
+        for (const issueId of o.issueIds.filter(isUuid)) {
+          await tx`insert into poll_option_issues (option_id, issue_id) values (${opt.id}, ${issueId}) on conflict do nothing`;
+        }
+      }
+      return p.id;
+    });
+    const [poll] = await this.loadPolls({ id });
+    return poll;
+  }
+
+  async deletePoll(pollId: string): Promise<void> {
+    if (!isUuid(pollId)) throw new PollError("not_found");
+    await this.sql.begin(async (tx) => {
+      const [p] = await tx<{ started: boolean }[]>`select starts_at <= now() as started from polls where id = ${pollId} for update`;
+      if (!p) throw new PollError("not_found");
+      // 始まったテーマは票や「市民の関心」の元になるので消さない
+      if (p.started) throw new PollError("started");
+      await tx`delete from polls where id = ${pollId}`;
+    });
+  }
+
+  // ---- 議論テーマの候補と毎日の自動準備（docs/debate.md 6章） ----
+
+  async listPollCandidates(opts: { used?: boolean; limit?: number } = {}): Promise<PollCandidate[]> {
+    const { sql } = this;
+    const rows = await sql<{
+      id: string;
+      title: string;
+      question: string;
+      options: { label: string; issueIds?: string[] }[];
+      include_other: boolean;
+      sort_order: number;
+      used_at: Date | null;
+      used_poll_id: string | null;
+      created_at: Date;
+    }[]>`
+      select id, title, question, options, include_other, sort_order, used_at, used_poll_id, created_at
+      from poll_candidates
+      where ${opts.used ? sql`used_at is not null` : sql`used_at is null`}
+      order by ${opts.used ? sql`used_at desc` : sql`sort_order, created_at`}
+      limit ${opts.limit ?? 100}
+    `;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      question: r.question,
+      options: r.options.map((o) => ({ label: o.label, issueIds: o.issueIds ?? [] })),
+      includeOther: r.include_other,
+      sortOrder: r.sort_order,
+      ...(r.used_at ? { usedAt: iso(r.used_at) } : {}),
+      ...(r.used_poll_id ? { usedPollId: r.used_poll_id } : {}),
+      createdAt: iso(r.created_at),
+    }));
+  }
+
+  async addPollCandidate(input: NewPollCandidateInput, actorUserId: string): Promise<PollCandidate> {
+    const actor = isUuid(actorUserId) ? actorUserId : null;
+    const options = input.options.map((o) => ({ label: o.label, issueIds: o.issueIds.filter(isUuid) }));
+    const [r] = await this.sql<{ id: string }[]>`
+      insert into poll_candidates (title, question, options, include_other, sort_order, created_by)
+      values (${input.title}, ${input.question}, ${this.sql.json(options)}, ${input.includeOther},
+              (select coalesce(max(sort_order), 0) + 1 from poll_candidates where used_at is null), ${actor})
+      returning id
+    `;
+    const list = await this.listPollCandidates();
+    return list.find((c) => c.id === r.id)!;
+  }
+
+  async deletePollCandidate(candidateId: string): Promise<void> {
+    if (!isUuid(candidateId)) throw new PollError("not_found");
+    const rows = await this.sql`delete from poll_candidates where id = ${candidateId} and used_at is null returning id`;
+    if (rows.length === 0) throw new PollError("not_found");
+  }
+
+  async movePollCandidate(candidateId: string, direction: "up" | "down"): Promise<void> {
+    if (!isUuid(candidateId)) throw new PollError("not_found");
+    await this.sql.begin(async (tx) => {
+      // 並び順を 1, 2, 3… に振り直してから、隣と入れ替える
+      const list = await tx<{ id: string }[]>`
+        select id from poll_candidates where used_at is null order by sort_order, created_at for update
+      `;
+      const i = list.findIndex((c) => c.id === candidateId);
+      if (i < 0) throw new PollError("not_found");
+      const j = direction === "up" ? i - 1 : i + 1;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      for (const [k, c] of list.entries()) {
+        await tx`update poll_candidates set sort_order = ${k + 1} where id = ${c.id}`;
+      }
+    });
+  }
+
+  async schedulePoll(source: SystemEventSource): Promise<PollScheduleResult> {
+    const [r] = await this.sql<{ result: PollScheduleResult }[]>`select result from schedule_next_poll(${source})`;
+    return r.result;
   }
 
   async getUserVote(pollId: string, userId: string) {
@@ -1482,11 +1602,13 @@ export class PostgresRepository implements Repository {
         where d.status = 'failed'
         order by d.start_time desc limit ${limit}
       `;
+      const cronKinds: Record<string, SystemEventKind> = { "purge-deleted-content": "purge", "schedule-next-poll": "poll_schedule" };
       for (const f of failed) {
-        if (f.jobname !== "purge-deleted-content") continue;
+        const kind = f.jobname ? cronKinds[f.jobname] : undefined;
+        if (!kind) continue;
         events.push({
           id: `cron-${f.runid}`,
-          kind: "purge",
+          kind,
           status: "failure",
           source: "pg_cron",
           summary: {},

@@ -11,7 +11,8 @@ import { POSTABLE_WORK_TYPES } from "@/lib/format";
 import { fetchRss } from "@/lib/news-rss";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
-import { CreatorApplicationError, getRepository, PaymentRequiredError } from "@/lib/repository";
+import { CreatorApplicationError, getRepository, PaymentRequiredError, PollError } from "@/lib/repository";
+import { parsePollBody, parsePollForm, type PollFormValues } from "@/lib/polls";
 import type { CommentModeration, Poll, WorkModeration, WorkType } from "@/lib/types";
 
 // クライアントの表示に関係なく、すべての操作をここ（サーバー側）で authorize() し直す。
@@ -328,6 +329,81 @@ export async function adminReviewCreatorApplication(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(adminBack(formData, "/admin/creators", msg));
+}
+
+// ---- 議論テーマの作成・削除（運営。docs/debate.md 5章） ----
+
+export type PollFormState = { ok: false; message: string } | null;
+
+export async function adminCreatePoll(_prev: PollFormState, values: PollFormValues): Promise<PollFormState> {
+  const user = await requireAdminAction("/admin/polls");
+  const parsed = parsePollForm(values);
+  if (!parsed.ok) return parsed;
+  try {
+    await getRepository().createPoll(parsed.input, user.id);
+  } catch (e) {
+    if (e instanceof PollError && e.code === "overlap") {
+      return { ok: false, message: "受付期間がほかのテーマと重なっています。日付を変えてください。" };
+    }
+    return { ok: false, message: "作成できませんでした。時間をおいてもう一度お試しください。" };
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/polls?msg=ok-poll-create");
+}
+
+/** 候補を足す（日付は使わない） */
+export async function adminAddPollCandidate(_prev: PollFormState, values: PollFormValues): Promise<PollFormState> {
+  const user = await requireAdminAction("/admin/polls");
+  const parsed = parsePollBody(values);
+  if (!parsed.ok) return parsed;
+  try {
+    await getRepository().addPollCandidate(parsed.input, user.id);
+  } catch {
+    return { ok: false, message: "候補を保存できませんでした。時間をおいてもう一度お試しください。" };
+  }
+  revalidatePath("/admin", "layout");
+  redirect("/admin/polls?msg=ok-candidate-add#candidates");
+}
+
+export async function adminUpdatePollCandidate(formData: FormData) {
+  await requireAdminAction("/admin/polls");
+  const id = String(formData.get("candidateId") ?? "");
+  const op = String(formData.get("op") ?? "");
+  let msg = op === "delete" ? "ok-candidate-delete" : "";
+  try {
+    if (op === "delete") await getRepository().deletePollCandidate(id);
+    else if (op === "up" || op === "down") await getRepository().movePollCandidate(id, op);
+  } catch {
+    msg = "err-failed";
+  }
+  revalidatePath("/admin", "layout");
+  redirect(`/admin/polls${msg ? `?msg=${msg}` : ""}#candidates`);
+}
+
+/** 毎晩 23:30 の自動準備を、今すぐ行う */
+export async function adminSchedulePollNow() {
+  await requireAdminAction("/admin/polls");
+  let msg: string;
+  try {
+    msg = `ok-schedule-${await getRepository().schedulePoll("admin")}`;
+  } catch {
+    msg = "err-failed";
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/polls?msg=${msg}`);
+}
+
+export async function adminDeletePoll(formData: FormData) {
+  await requireAdminAction("/admin/polls");
+  const pollId = String(formData.get("pollId") ?? "");
+  let msg = "ok-poll-delete";
+  try {
+    await getRepository().deletePoll(pollId);
+  } catch (e) {
+    msg = e instanceof PollError && e.code === "started" ? "err-poll-started" : "err-failed";
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/polls?msg=${msg}`);
 }
 
 // ---- ニュースの運営（docs/news.md） ----

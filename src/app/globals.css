@@ -390,7 +390,8 @@ details[open] > .filter-more { display: none; }
 
 .form-card { padding: 28px; max-width: 720px; }
 .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
-.form-field label { font-weight: 700; font-size: 13px; }
+.form-field label, .form-field .form-label { font-weight: 700; font-size: 13px; }
+.form-field label.check-row { font-weight: normal; }
 .form-field input, .form-field select, .form-field textarea {
   border: 1px solid var(--border-strong); border-radius: 4px; padding: 10px 12px; background: #fff;
 }

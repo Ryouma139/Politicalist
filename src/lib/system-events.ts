@@ -5,17 +5,18 @@ import type { SystemEvent, SystemEventKind } from "./types";
 export const systemEventLabels: Record<SystemEventKind, string> = {
   purge: "削除済みの完全削除",
   news_ingest: "ニュースの取り込み",
+  poll_schedule: "議論テーマの準備",
 };
 
 /** 誰が動かしたか */
 export function sourceLabel(kind: SystemEventKind, source: string | null): string {
   switch (source) {
     case "pg_cron":
-      return kind === "purge" ? "自動（毎日 3:15）" : "自動（pg_cron）";
+      return kind === "purge" ? "自動（毎日 3:15）" : kind === "poll_schedule" ? "自動（毎晩 23:30）" : "自動（pg_cron）";
     case "github_actions":
       return "自動（毎朝 6:00）";
     case "admin":
-      return "運営（今すぐ取得）";
+      return kind === "poll_schedule" ? "運営（今すぐ準備）" : "運営（今すぐ取得）";
     case "manual":
       return "手動";
     default:
@@ -36,6 +37,23 @@ export interface SystemActivity {
 
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
+/** 議論テーマの準備の結果（schedule_next_poll() の summary.action） */
+function pollScheduleDetail(e: SystemEvent): string {
+  const date = String(e.summary.date ?? "");
+  const day = date ? `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}` : "翌日";
+  const q = e.summary.question ? `「${e.summary.question}」` : "";
+  switch (e.summary.action) {
+    case "created":
+      return `${day}のテーマを候補から作りました：${q}（残りの候補 ${n(e.summary.remaining)}件）`;
+    case "extended":
+      return `候補がないため、受付中のテーマ${q}を${day}まで延ばしました`;
+    case "exists":
+      return `${day}のテーマはすでにあります：${q}`;
+    default:
+      return e.message ?? `${day}のテーマを用意できませんでした`;
+  }
+}
+
 /** 同じ人（source）が続けて動かしたニュースの取り込みは、この間隔の中なら1回の取得とみなす */
 const NEWS_RUN_GAP_MS = 10 * 60 * 1000;
 
@@ -45,6 +63,18 @@ export function toActivities(events: SystemEvent[]): SystemActivity[] {
   let i = 0;
   while (i < events.length) {
     const e = events[i];
+    if (e.kind === "poll_schedule") {
+      out.push({
+        id: e.id,
+        kind: e.kind,
+        createdAt: e.createdAt,
+        failed: e.status === "failure",
+        detail: pollScheduleDetail(e),
+        by: sourceLabel(e.kind, e.source),
+      });
+      i += 1;
+      continue;
+    }
     if (e.kind === "purge") {
       out.push({
         id: e.id,
