@@ -71,6 +71,7 @@
 - 保存するとすぐに公開ページに反映される。項目を空にすると、公開ページではその見出しごと出なくなる。
 - 開いている間に別の運営スタッフが保存していたら、上書きせずにエラーにする（`updated_at` で確かめる）。
 - 出典は作品とも共有しているので、直したときは行を書き換えずに新しい行を作る。作品の出典は変わらない。
+- 「経緯」は手で足すほか、関連ニュースから AI に候補を作らせることもできる（[news.md](news.md) 5.1章）。
 - 社会問題の追加・削除・非公開と、編集の履歴はまだない。
 - 作り：[src/components/admin/IssueForm.tsx](../src/components/admin/IssueForm.tsx)、ルールは [src/lib/issue-edit.ts](../src/lib/issue-edit.ts)、保存は Repository の `updateIssue`。
 

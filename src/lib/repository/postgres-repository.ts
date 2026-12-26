@@ -1585,6 +1585,12 @@ export class PostgresRepository implements Repository {
     return { items: rows.map(toAdminNews), total, page, perPage, totalPages };
   }
 
+  async listTimelineNews(issueId: string, limit: number): Promise<AdminNewsItem[]> {
+    if (!isUuid(issueId)) return [];
+    const rows = await this.newsSelect(this.sql`n.issue_id = ${issueId} and n.status in ('approved', 'pending')`, limit);
+    return rows.map(toAdminNews);
+  }
+
   async countNewsByStatus() {
     const rows = await this.sql<{ status: NewsStatus; n: number }[]>`select status, count(*)::int as n from news_items group by status`;
     const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0, deleted: 0 };

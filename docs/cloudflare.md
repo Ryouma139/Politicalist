@@ -33,7 +33,7 @@ Next.js を OpenNext（`@opennextjs/cloudflare`）で Cloudflare Workers に載�
 5. **独自ドメイン**：Cloudflare のダッシュボードの Workers & Pages → politicalist → Settings → Domains & Routes で追加します。
 6. **Supabase の設定**：Authentication → URL Configuration の Site URL と Redirect URLs に、本番の URL（`https://…/auth/callback` を含む）を登録します（[auth.md](auth.md)）。
 
-Worker の実行時に要る秘密の値はありません（DB は Hyperdrive、`DATA_SOURCE=postgres` は wrangler.jsonc の `vars`）。`SUPABASE_SERVICE_ROLE_KEY` は Worker では使わず、ニュースの取得（GitHub Actions）とデモデータの投入だけで使います。
+Worker の実行時に必ず要る秘密の値はありません。「経緯」の候補を AI で作る機能を使うときだけ、`npx wrangler secret put ANTHROPIC_API_KEY` で API キーを入れます（[news.md](news.md) 5.1章）（DB は Hyperdrive、`DATA_SOURCE=postgres` は wrangler.jsonc の `vars`）。`SUPABASE_SERVICE_ROLE_KEY` は Worker では使わず、ニュースの取得（GitHub Actions）とデモデータの投入だけで使います。
 
 ## 3. 秘密の値を Worker に入れない
 

@@ -18,7 +18,7 @@ import { parseEnv } from "node:util";
 const ENV_FILE = ".env.local";
 const BACKUP = ".env.local.cloudflare-build";
 const NEXT_ENV = ".open-next/cloudflare/next-env.mjs";
-const FORBIDDEN = ["DATABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+const FORBIDDEN = ["DATABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "ANTHROPIC_API_KEY"];
 
 const command = process.argv[2];
 if (!["build", "preview", "deploy"].includes(command)) {

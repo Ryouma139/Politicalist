@@ -846,6 +846,14 @@ export class MockRepository implements Repository {
     return { ...page, items: page.items.map((n) => this.toAdminNews(n)) };
   }
 
+  async listTimelineNews(issueId: string, limit: number) {
+    return this.news
+      .filter((n) => n.issueId === issueId && (n.status === "approved" || n.status === "pending"))
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+      .slice(0, limit)
+      .map((n) => this.toAdminNews(n));
+  }
+
   async countNewsByStatus() {
     this.purgeExpired();
     const counts: Record<NewsStatus, number> = { pending: 0, approved: 0, rejected: 0, deleted: 0 };

@@ -39,6 +39,7 @@ export default async function AdminIssueEditPage({ params }: Props) {
         <IssueForm
           key={issue.updatedAt}
           issueId={issue.id}
+          aiReady={!!process.env.ANTHROPIC_API_KEY}
           updatedAt={issue.updatedAt}
           initial={toIssueFormValues(issue)}
           otherIssues={issues.filter((i) => i.id !== issue.id).map((i) => ({ id: i.id, title: i.title }))}

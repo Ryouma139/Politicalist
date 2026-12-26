@@ -9,13 +9,14 @@ import { blockingRule, monthKey, paymentRequiredMessage } from "@/lib/billing";
 import { REVIEW_CHECKLIST } from "@/lib/creator-permission";
 import { SUBMITTABLE_WORK_TYPES } from "@/lib/format";
 import { fetchRss } from "@/lib/news-rss";
+import { suggestTimeline, TimelineAiError } from "@/lib/timeline-ai";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
 import { CreatorApplicationError, getRepository, IssueEditError, PaymentRequiredError, PollError } from "@/lib/repository";
 import { parseIssueForm, type IssueFormValues } from "@/lib/issue-edit";
 import { parsePollBody, parsePollForm, type PollFormValues } from "@/lib/polls";
 import { isEmail, parseReportTarget, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_CATEGORIES, REPORT_NOTE_MAX, REPORT_STATUSES } from "@/lib/reports";
-import type { CommentModeration, Poll, WorkModeration, WorkType } from "@/lib/types";
+import type { CommentModeration, Poll, TimelineEntry, TimelineSuggestion, WorkModeration, WorkType } from "@/lib/types";
 
 // クライアントの表示に関係なく、すべての操作をここ（サーバー側）で authorize() し直す。
 
@@ -426,6 +427,49 @@ export async function adminUpdateIssue(
   }
   revalidatePath("/", "layout");
   redirect("/admin/issues?msg=ok-issue-update");
+}
+
+/** 候補作りに使うニュースの上限（新しい順） */
+const TIMELINE_NEWS_MAX = 200;
+/** 概要を取りに行く RSS を待つ時間。間に合わなければ見出しだけで作る */
+const TIMELINE_RSS_WAIT_MS = 5000;
+
+const timelineAiErrors: Record<TimelineAiError["code"], string> = {
+  no_key: "AI の API キー（ANTHROPIC_API_KEY）が設定されていません。設定の手順は docs/news.md にあります。",
+  auth: "AI の API キーが正しくないか、使う権限がありません。キーを確かめてください。",
+  busy: "AI が混み合っているか、つながりませんでした。少し待ってからもう一度お試しください。",
+  unusable: "AI から使える候補が返りませんでした。もう一度お試しください。続く場合は、API の残高と設定を確かめてください。",
+};
+
+/** 関連ニュースから「経緯」の候補を AI で作る。保存はしない（運営が確かめて足し、社会問題を保存したときに載る） */
+export async function adminSuggestTimeline(
+  issueId: string,
+  timeline: TimelineEntry[],
+): Promise<{ ok: true; suggestions: TimelineSuggestion[] } | { ok: false; message: string }> {
+  await requireAdminAction("/admin/issues");
+  const repo = getRepository();
+  const issue = (await repo.listIssues()).find((i) => i.id === issueId);
+  if (!issue) return { ok: false, message: "この社会問題が見つかりませんでした。" };
+  const [news, feeds] = await Promise.all([repo.listTimelineNews(issueId, TIMELINE_NEWS_MAX), repo.listNewsFeeds()]);
+  if (news.length === 0) return { ok: false, message: "この社会問題に結び付いたニュース（表示中・確認待ち）がまだありません。" };
+
+  // 概要は DB に保存していないので、いま RSS に載っている分だけをその場で読む
+  const descriptions = new Map<string, string>();
+  if (process.env.ANTHROPIC_API_KEY) {
+    const reads = feeds
+      .filter((f) => f.active)
+      .map(async (f) => {
+        for (const it of await fetchRss(f.url)) if (it.description) descriptions.set(it.url, it.description);
+      });
+    await Promise.race([Promise.allSettled(reads), new Promise((r) => setTimeout(r, TIMELINE_RSS_WAIT_MS))]);
+  }
+
+  try {
+    return { ok: true, suggestions: await suggestTimeline(issue, timeline, news, descriptions) };
+  } catch (e) {
+    if (e instanceof TimelineAiError) return { ok: false, message: timelineAiErrors[e.code] };
+    throw e;
+  }
 }
 
 // ---- 議論テーマの作成・削除（運営。docs/debate.md 5章） ----

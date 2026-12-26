@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { startTransition, useActionState, useState, type ReactNode } from "react";
+import { TimelineSuggest } from "./TimelineSuggest";
 import { adminUpdateIssue, type IssueFormState } from "@/app/actions";
 import { categoryNames } from "@/lib/format";
 import {
@@ -18,11 +19,14 @@ import type { CategoryId, Stance } from "@/lib/types";
 /** 社会問題の編集フォーム（運営画面）。エラーのときに入力が消えないよう、値はここで持つ */
 export function IssueForm({
   issueId,
+  aiReady,
   updatedAt,
   initial,
   otherIssues,
 }: {
   issueId: string;
+  /** AI の API キーが設定されているか（なければ「経緯」の候補作りだけが使えない） */
+  aiReady: boolean;
   /** 開いたときの最終更新。保存までにほかの運営が直していたら、上書きせずに止める */
   updatedAt: string;
   initial: IssueFormValues;
@@ -131,6 +135,14 @@ export function IssueForm({
         onChange={(timeline) => set({ timeline })}
         empty={{ date: "", event: "" }}
         sortable={false}
+        footer={
+          <TimelineSuggest
+            issueId={issueId}
+            ready={aiReady}
+            timeline={v.timeline}
+            onAdd={(entry) => setV((cur) => ({ ...cur, timeline: [...cur.timeline, entry] }))}
+          />
+        }
         render={(r, update, n) => (
           <>
             <input aria-label={`経緯${n}の時期`} placeholder="2026-04" maxLength={10} value={r.date} onChange={(e) => update({ date: e.target.value })} />
@@ -221,6 +233,7 @@ function Rows<T>({
   onChange,
   empty,
   sortable = true,
+  footer,
   render,
 }: {
   title: string;
@@ -229,6 +242,7 @@ function Rows<T>({
   onChange: (rows: T[]) => void;
   empty: T | (() => T);
   sortable?: boolean;
+  footer?: ReactNode;
   render: (row: T, update: (patch: Partial<T>) => void, n: number, replace: (row: T) => void) => ReactNode;
 }) {
   const replace = (i: number, row: T) => onChange(rows.map((r, j) => (j === i ? row : r)));
@@ -265,6 +279,7 @@ function Rows<T>({
           {title}を足す
         </button>
       )}
+      {footer}
     </fieldset>
   );
 }

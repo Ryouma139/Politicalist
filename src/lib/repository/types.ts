@@ -241,6 +241,8 @@ export interface Repository {
   // ---- ニュースの取り込みと運営の確認（docs/news.md。権限判定は呼び出し側） ----
   /** 状態ごとのニュース（新しい順） */
   listNewsForAdmin(query: { status?: NewsStatus; page?: number; perPage?: number }): Promise<Paginated<AdminNewsItem>>;
+  /** 社会問題に結び付いた、表示中と確認待ちのニュース（新しい順）。「経緯」の候補作りに使う */
+  listTimelineNews(issueId: string, limit: number): Promise<AdminNewsItem[]>;
   countNewsByStatus(): Promise<Record<NewsStatus, number>>;
   /** 表示する・しない・確認待ちに戻す。issueId を渡すと、結び付ける社会問題も変える */
   reviewNews(newsId: string, status: NewsStatus, actorUserId: string, issueId?: string): Promise<AdminNewsItem>;

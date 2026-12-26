@@ -355,6 +355,19 @@ export interface AdminNewsItem extends NewsItem {
   deletedAt?: string;
 }
 
+/** 関連ニュースから AI が作った「経緯」の候補（lib/timeline-ai.ts）。保存はしない */
+export interface TimelineSuggestion {
+  newsId: string;
+  /** YYYY-MM（ニュースの日付の月） */
+  date: string;
+  event: string;
+  newsTitle: string;
+  newsUrl?: string;
+  publisher?: string;
+  /** YYYY-MM-DD（日本時間） */
+  newsDate: string;
+}
+
 export interface NewsFeed {
   id: string;
   name: string;

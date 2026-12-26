@@ -587,3 +587,7 @@ a.news-page-title:hover { color: var(--primary); text-decoration: underline; }
 .issue-form-row .form-field textarea { min-height: 84px; }
 .issue-form-row .op-buttons { flex-wrap: nowrap; }
 .issue-form-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.timeline-suggest { clear: both; background: #f6f8fa; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin-top: 14px; }
+.timeline-suggest h4 { font-size: 13px; margin: 14px 0 0; }
+.timeline-suggest .form-hint { margin-top: 6px; }
+.timeline-suggest .form-hint a { text-decoration: underline; }
