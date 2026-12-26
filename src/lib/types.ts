@@ -88,6 +88,9 @@ export interface Issue extends IssueDetail {
   updatedAt: string;
 }
 
+/** 運営が編集できる社会問題の内容（/admin/issues）。slug・注目度などは変えない */
+export type IssueEditInput = IssueDetail & Pick<Issue, "title" | "summary" | "description" | "categoryId" | "sources">;
+
 export type WorkType = "one-panel" | "four-panel" | "illustration" | "column" | "video";
 
 /**

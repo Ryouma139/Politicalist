@@ -63,6 +63,17 @@
 - 依頼の記録は消さない（DB は `reports`。[database.md](database.md) 3.10）。
 - 作り：[src/app/corrections/page.tsx](../src/app/corrections/page.tsx)、[src/app/admin/reports/page.tsx](../src/app/admin/reports/page.tsx)、ルールは [src/lib/reports.ts](../src/lib/reports.ts)。
 
+### 社会問題（`/admin/issues`）
+
+社会問題DBに載せている内容を直す。一覧の「編集」か、運営でログインしているときに社会問題のページに出る「この社会問題を編集」から開く。
+
+- 直せるもの：タイトル、短い説明、カテゴリ、概要、タグ、主要データ、背景、主な論点、経緯、主な立場・意見、出典、関連する社会問題。URL（slug）と、注目度などの集計値は変えられない。
+- 保存するとすぐに公開ページに反映される。項目を空にすると、公開ページではその見出しごと出なくなる。
+- 開いている間に別の運営スタッフが保存していたら、上書きせずにエラーにする（`updated_at` で確かめる）。
+- 出典は作品とも共有しているので、直したときは行を書き換えずに新しい行を作る。作品の出典は変わらない。
+- 社会問題の追加・削除・非公開と、編集の履歴はまだない。
+- 作り：[src/components/admin/IssueForm.tsx](../src/components/admin/IssueForm.tsx)、ルールは [src/lib/issue-edit.ts](../src/lib/issue-edit.ts)、保存は Repository の `updateIssue`。
+
 ### クリエイター（`/admin/creators`）
 
 クリエイター登録の申請の承認・却下（[access-and-billing.md](access-and-billing.md) 5章）と、作成権限の「確認を要求」「停止」などの操作です（同 4.4章）。操作した運営スタッフも履歴に記録するようにした。

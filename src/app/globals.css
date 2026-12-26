@@ -575,3 +575,15 @@ details[open] > .filter-more { display: none; }
 a.news-page-title:hover { color: var(--primary); text-decoration: underline; }
 .news-page-links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; color: var(--text-2); }
 .tag-category { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }
+
+/* 社会問題の編集（運営） */
+.issue-form { max-width: 880px; }
+.issue-form h2 { font-size: 17px; margin-bottom: 12px; }
+.issue-form-rows { border: 0; border-top: 1px solid var(--border); padding: 18px 0 0; margin: 0 0 22px; min-width: 0; }
+.issue-form-rows legend { float: left; width: 100%; font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+.issue-form-rows legend + * { clear: both; }
+.issue-form-row { clear: both; display: flex; gap: 12px; align-items: flex-start; margin: 10px 0; }
+.issue-form-row .form-field { flex: 1; min-width: 0; margin: 0; }
+.issue-form-row .form-field textarea { min-height: 84px; }
+.issue-form-row .op-buttons { flex-wrap: nowrap; }
+.issue-form-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }

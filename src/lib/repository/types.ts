@@ -14,6 +14,7 @@ import type {
   CreatorPermission,
   CreatorWithStats,
   Feature,
+  IssueEditInput,
   IssueSort,
   IngestNewsItem,
   IngestResult,
@@ -60,6 +61,14 @@ export class PaymentRequiredError extends Error {
   }
 }
 
+/** 社会問題の編集で、保存できないときのエラー。stale = 開いてから保存するまでに、ほかの運営が直していた */
+export class IssueEditError extends Error {
+  constructor(readonly code: "stale" | "not_found") {
+    super(code);
+    this.name = "IssueEditError";
+  }
+}
+
 /** 議論テーマの作成・削除で、条件に合わないときのエラー */
 export class PollError extends Error {
   constructor(readonly code: "overlap" | "started" | "not_found") {
@@ -92,6 +101,11 @@ export interface Repository {
   }): Promise<IssueWithStats[]>;
   getIssueBySlug(slug: string): Promise<IssueWithStats | null>;
   countIssues(): Promise<number>;
+  /**
+   * 運営が社会問題の内容を直す（権限判定・入力の確認は呼び出し側）。
+   * expectedUpdatedAt（画面を開いたときの updatedAt）から変わっていたら IssueEditError("stale")
+   */
+  updateIssue(issueId: string, input: IssueEditInput, expectedUpdatedAt: string): Promise<void>;
 
   searchWorks(query: WorkQuery): Promise<Paginated<WorkWithRelations>>;
   /**

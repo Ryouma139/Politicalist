@@ -2,7 +2,7 @@
 // サーバーから接続プーラー経由で直接 SQL を実行する（service_role 相当の postgres ロール。RLS は適用されない）。
 // そのため、ここでは「公開中のものだけを返す」などの絞り込みを SQL 側で必ず行う。
 
-import type { PendingQuery, Row, Sql, TransactionSql } from "postgres";
+import type { JSONValue, PendingQuery, Row, Sql, TransactionSql } from "postgres";
 import { attentionSeries, classifyTrend, weekOverWeek } from "@/lib/attention";
 import { blockingRule, monthKey } from "@/lib/billing";
 import { citizenInterests } from "@/lib/citizen-interest";
@@ -40,6 +40,7 @@ import type {
   DailyMetrics,
   Feature,
   IssueDetail,
+  IssueEditInput,
   IssueWithStats,
   KeyStat,
   ModerationAction,
@@ -67,7 +68,7 @@ import type {
   WorkType,
   WorkWithRelations,
 } from "@/lib/types";
-import { CreatorApplicationError, PaymentRequiredError, PollError, type Repository } from "./types";
+import { CreatorApplicationError, IssueEditError, PaymentRequiredError, PollError, type Repository } from "./types";
 
 type Db = Sql | TransactionSql;
 
@@ -536,6 +537,75 @@ export class PostgresRepository implements Repository {
   }
 
   // ---- 作品 ----
+
+  async updateIssue(issueId: string, input: IssueEditInput, expectedUpdatedAt: string): Promise<void> {
+    if (!isUuid(issueId)) throw new IssueEditError("not_found");
+    await this.sql.begin(async (tx) => {
+      const [cur] = await tx<{ updated_at: Date }[]>`
+        select updated_at from issues where id = ${issueId} and status = 'published' for update
+      `;
+      if (!cur) throw new IssueEditError("not_found");
+      if (iso(cur.updated_at) !== expectedUpdatedAt) throw new IssueEditError("stale");
+
+      // 出典の行は作品とも共有しているので書き換えない。同じ内容の行があれば使い、なければ作る。
+      // どこからも使われなくなった行は purge_deleted_content() が消す
+      const sourceIds: string[] = [];
+      for (const s of input.sources) {
+        const publisher = s.publisher || null;
+        const publishedAt = s.publishedAt || null;
+        const [found] = await tx<{ id: string }[]>`
+          select id from sources
+          where title = ${s.title} and url = ${s.url}
+            and publisher is not distinct from ${publisher}::text
+            and published_at is not distinct from ${publishedAt}::date
+          order by created_at, id limit 1
+        `;
+        const [row] = found
+          ? [found]
+          : await tx<{ id: string }[]>`
+              insert into sources (title, publisher, url, published_at)
+              values (${s.title}, ${publisher}, ${s.url}, ${publishedAt}::date)
+              returning id
+            `;
+        sourceIds.push(row.id);
+      }
+      await tx`delete from issue_sources where issue_id = ${issueId}`;
+      for (const [i, id] of sourceIds.entries()) {
+        await tx`insert into issue_sources (issue_id, source_id, sort_order) values (${issueId}, ${id}, ${i})`;
+      }
+
+      await tx`delete from issue_tags where issue_id = ${issueId}`;
+      for (const tag of input.tags) {
+        await tx`insert into tags (name) values (${tag}) on conflict (name) do nothing`;
+        await tx`insert into issue_tags (issue_id, tag_id) select ${issueId}, id from tags where name = ${tag}`;
+      }
+
+      await tx`delete from issue_relations where issue_id = ${issueId}`;
+      for (const [i, id] of input.relatedIssueIds.filter((x) => isUuid(x) && x !== issueId).entries()) {
+        await tx`
+          insert into issue_relations (issue_id, related_issue_id, sort_order)
+          select ${issueId}, id, ${i}::int from issues where id = ${id}
+        `;
+      }
+
+      const content = {
+        background: input.background,
+        keyStats: input.keyStats.map(({ sourceIndex, ...st }) =>
+          sourceIndex !== undefined && sourceIds[sourceIndex] ? { ...st, sourceId: sourceIds[sourceIndex] } : st,
+        ),
+        keyPoints: input.keyPoints,
+        timeline: input.timeline,
+        positions: input.positions,
+      };
+      // updated_at はトリガーが更新する
+      await tx`
+        update issues
+        set title = ${input.title}, summary = ${input.summary}, description = ${input.description},
+            category_id = ${input.categoryId}, content = ${tx.json(content as unknown as JSONValue)}
+        where id = ${issueId}
+      `;
+    });
+  }
 
   async searchWorks(q: WorkQuery): Promise<Paginated<WorkWithRelations>> {
     const { sql } = this;

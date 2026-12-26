@@ -11,7 +11,8 @@ import { SUBMITTABLE_WORK_TYPES } from "@/lib/format";
 import { fetchRss } from "@/lib/news-rss";
 import { COMMENT_TRANSITIONS, InvalidTransitionError, REASON_MAX, WORK_TRANSITIONS } from "@/lib/moderation";
 import { authorize, type Denial } from "@/lib/permissions";
-import { CreatorApplicationError, getRepository, PaymentRequiredError, PollError } from "@/lib/repository";
+import { CreatorApplicationError, getRepository, IssueEditError, PaymentRequiredError, PollError } from "@/lib/repository";
+import { parseIssueForm, type IssueFormValues } from "@/lib/issue-edit";
 import { parsePollBody, parsePollForm, type PollFormValues } from "@/lib/polls";
 import { isEmail, parseReportTarget, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_CATEGORIES, REPORT_NOTE_MAX, REPORT_STATUSES } from "@/lib/reports";
 import type { CommentModeration, Poll, WorkModeration, WorkType } from "@/lib/types";
@@ -393,6 +394,38 @@ export async function adminReviewCreatorApplication(formData: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(adminBack(formData, "/admin/creators", msg));
+}
+
+// ---- 社会問題の編集（運営） ----
+
+export type IssueFormState = { ok: false; message: string } | null;
+
+export async function adminUpdateIssue(
+  issueId: string,
+  expectedUpdatedAt: string,
+  _prev: IssueFormState,
+  values: IssueFormValues,
+): Promise<IssueFormState> {
+  await requireAdminAction("/admin/issues");
+  const parsed = parseIssueForm(values);
+  if (!parsed.ok) return parsed;
+  try {
+    await getRepository().updateIssue(issueId, parsed.input, expectedUpdatedAt);
+  } catch (e) {
+    if (e instanceof IssueEditError) {
+      return {
+        ok: false,
+        message:
+          e.code === "stale"
+            ? "開いている間に、別の運営スタッフがこの社会問題を直しました。入力した内容を控えてから、ページを読み込み直してください。"
+            : "この社会問題が見つかりませんでした。",
+      };
+    }
+    console.error("[admin] 社会問題を保存できませんでした", e);
+    return { ok: false, message: "保存できませんでした。時間をおいてもう一度お試しください。" };
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/issues?msg=ok-issue-update");
 }
 
 // ---- 議論テーマの作成・削除（運営。docs/debate.md 5章） ----

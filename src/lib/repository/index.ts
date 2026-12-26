@@ -6,7 +6,7 @@ import { PostgresRepository } from "./postgres-repository";
 import type { Repository } from "./types";
 
 export type { Repository } from "./types";
-export { CreatorApplicationError, PaymentRequiredError, PollError } from "./types";
+export { CreatorApplicationError, IssueEditError, PaymentRequiredError, PollError } from "./types";
 
 /*
  * Node.js（npm run dev / npm start）では、プロセス全体で1つのインスタンスを共有する。

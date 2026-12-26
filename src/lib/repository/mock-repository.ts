@@ -20,6 +20,7 @@ import type {
   CreatorApplicationStatus,
   CreatorPermission,
   CreatorWithStats,
+  IssueEditInput,
   IssueWithStats,
   ModerationAction,
   NewPollCandidateInput,
@@ -58,7 +59,7 @@ import { discussionCount, votesByIssue } from "@/lib/discussion";
 import { matchIssue } from "@/lib/news-match";
 import { addDays, jstDate, jstDayStart, POLL_DURATION_DAYS } from "@/lib/polls";
 import * as data from "./mock-data";
-import { CreatorApplicationError, PollError, type Repository } from "./types";
+import { CreatorApplicationError, IssueEditError, PollError, type Repository } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
 const periodMs = { "24h": DAY, "1w": 7 * DAY, "1m": 30 * DAY, "1y": 365 * DAY } as const;
@@ -278,6 +279,13 @@ export class MockRepository implements Repository {
 
   async countIssues() {
     return data.issues.length;
+  }
+
+  async updateIssue(issueId: string, input: IssueEditInput, expectedUpdatedAt: string) {
+    const issue = data.issues.find((i) => i.id === issueId);
+    if (!issue) throw new IssueEditError("not_found");
+    if (issue.updatedAt !== expectedUpdatedAt) throw new IssueEditError("stale");
+    Object.assign(issue, structuredClone(input), { updatedAt: new Date().toISOString() });
   }
 
   async searchWorks(q: WorkQuery): Promise<Paginated<WorkWithRelations>> {

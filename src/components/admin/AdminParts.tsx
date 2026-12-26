@@ -6,17 +6,20 @@ import { getRepository } from "@/lib/repository";
 import { authorize } from "@/lib/permissions";
 import type { User } from "@/lib/types";
 
-/** 運営画面の入口で呼ぶ。運営アカウントでなければログイン画面へ */
+/** 運営画面の入口で呼ぶ。未ログインならログイン画面へ、運営でないアカウントならホームへ */
 export async function requireAdmin(next: string): Promise<User> {
   const user = await getCurrentUser();
+  // ログイン済みの人をログイン画面へ送ると、next に戻されて無限に往復するため
+  if (user && !authorize(user, "admin").ok) redirect("/");
   if (!authorize(user, "admin").ok) redirect(`/login?next=${encodeURIComponent(next)}`);
   return user!;
 }
 
-export type AdminSection = "overview" | "works" | "comments" | "reports" | "news" | "polls" | "creators";
+export type AdminSection = "overview" | "issues" | "works" | "comments" | "reports" | "news" | "polls" | "creators";
 
 const SECTIONS: { id: AdminSection; label: string; href: string }[] = [
   { id: "overview", label: "概要", href: "/admin" },
+  { id: "issues", label: "社会問題", href: "/admin/issues" },
   { id: "works", label: "作品", href: "/admin/works" },
   { id: "comments", label: "コメント", href: "/admin/comments" },
   { id: "reports", label: "依頼", href: "/admin/reports" },
@@ -76,6 +79,7 @@ const MESSAGES: Record<string, { text: string; error?: boolean }> = {
   "err-stale": { text: "状態が変わっていたため、操作できませんでした（別の運営スタッフが先に操作した可能性があります）。一覧を確認してください。", error: true },
   "err-invalid": { text: "操作の指定が正しくありません。", error: true },
   "err-failed": { text: "操作できませんでした。時間をおいてもう一度お試しください。", error: true },
+  "ok-issue-update": { text: "社会問題を保存しました。公開ページに反映されています。" },
   "ok-poll-create": { text: "議論テーマを作りました。開始日の 0:00 から投票を受け付けます。" },
   "ok-poll-delete": { text: "議論テーマを削除しました。" },
   "err-poll-started": { text: "受付が始まったテーマは削除できません（票と「市民の関心」の元になるため）。", error: true },

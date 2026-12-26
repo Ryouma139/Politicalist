@@ -10,7 +10,7 @@ import { breakdown, TREND_RULES, weekOverWeek } from "@/lib/attention";
 import { getCurrentUser } from "@/lib/auth";
 import { categoryNames, formatDate, trendLabels } from "@/lib/format";
 import { getRepository } from "@/lib/repository";
-import type { Stance } from "@/lib/types";
+import { stanceLabels } from "@/lib/issue-edit";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -18,8 +18,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const issue = await getRepository().getIssueBySlug((await params).slug);
   return { title: issue ? issue.title : "社会問題が見つかりません", description: issue?.summary };
 }
-
-const stanceLabels: Record<Stance, string> = { pro: "推進・賛成", con: "反対・慎重", neutral: "中立・専門家" };
 
 const toc = [
   { id: "overview", label: "概要" },
@@ -59,6 +57,18 @@ export default async function IssueDetailPage({ params }: Props) {
   const rule = TREND_RULES.find((r) => r.trend === issue.trend)!;
   const parts = breakdown(issue.metrics);
   const peakDay = issue.attentionSeries.indexOf(Math.max(...issue.attentionSeries));
+  // 運営が中身を空にした項目は、見出しも目次も出さない
+  const emptySections = new Set(
+    Object.entries({
+      stats: issue.keyStats,
+      background: issue.background,
+      points: issue.keyPoints,
+      timeline: issue.timeline,
+      positions: issue.positions,
+      "citizen-interest": issue.citizenInterests,
+      sources: issue.sources,
+    }).flatMap(([id, list]) => (list.length === 0 ? [id] : [])),
+  );
   const sign = (n: number) => (n >= 0 ? "+" : "");
 
   return (
@@ -74,14 +84,15 @@ export default async function IssueDetailPage({ params }: Props) {
             この問題の作品を投稿
           </Link>
         )}
+        {user?.role === "admin" && (
+          <Link href={`/admin/issues/${issue.slug}`} className="btn btn-outline">
+            この社会問題を編集
+          </Link>
+        )}
       </PageHeader>
 
       <div className="container detail-grid">
         <div>
-          <p className="notice" style={{ marginBottom: 16 }}>
-            ※ 本ページの数値・経緯はデモ用のサンプルデータです。
-          </p>
-
           <section id="overview" className="card detail-card">
             <h2>概要</h2>
             <p className="prose">{issue.description}</p>
@@ -94,83 +105,93 @@ export default async function IssueDetailPage({ params }: Props) {
             </div>
           </section>
 
-          <section id="stats" className="card detail-card">
-            <h2>主要データ</h2>
-            <div className="stat-cards">
-              {issue.keyStats.map((st) => (
-                <div key={st.label} className="stat-card">
-                  <div className="stat-label">{st.label}</div>
-                  <div className="stat-value">{st.value}</div>
-                  <div className="muted small">
-                    {st.note}
-                    {st.sourceIndex !== undefined && issue.sources[st.sourceIndex] && (
-                      <>
-                        {" "}
-                        ・{" "}
-                        <a href={`#source-${st.sourceIndex}`} className="source-ref">
-                          出典[{st.sourceIndex + 1}]
-                        </a>
-                      </>
-                    )}
+          {!emptySections.has("stats") && (
+            <section id="stats" className="card detail-card">
+              <h2>主要データ</h2>
+              <div className="stat-cards">
+                {issue.keyStats.map((st, i) => (
+                  <div key={i} className="stat-card">
+                    <div className="stat-label">{st.label}</div>
+                    <div className="stat-value">{st.value}</div>
+                    <div className="muted small">
+                      {st.note}
+                      {st.sourceIndex !== undefined && issue.sources[st.sourceIndex] && (
+                        <>
+                          {" "}
+                          ・{" "}
+                          <a href={`#source-${st.sourceIndex}`} className="source-ref">
+                            出典[{st.sourceIndex + 1}]
+                          </a>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
+                ))}
+              </div>
+            </section>
+          )}
 
-          <section id="background" className="card detail-card">
-            <h2>背景</h2>
-            {issue.background.map((p) => (
-              <p key={p} className="prose" style={{ marginBottom: 10 }}>
-                {p}
+          {!emptySections.has("background") && (
+            <section id="background" className="card detail-card">
+              <h2>背景</h2>
+              {issue.background.map((p, i) => (
+                <p key={i} className="prose" style={{ marginBottom: 10 }}>
+                  {p}
+                </p>
+              ))}
+            </section>
+          )}
+
+          {!emptySections.has("points") && (
+            <section id="points" className="card detail-card">
+              <h2>主な論点</h2>
+              <ol className="point-list">
+                {issue.keyPoints.map((kp, i) => (
+                  <li key={i}>
+                    <span className="point-no">{i + 1}</span>
+                    <div>
+                      <h3>{kp.title}</h3>
+                      <p className="prose">{kp.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {!emptySections.has("timeline") && (
+            <section id="timeline" className="card detail-card">
+              <h2>経緯</h2>
+              <ol className="timeline">
+                {issue.timeline.map((t, i) => (
+                  <li key={i}>
+                    <time>{formatMonth(t.date)}</time>
+                    <span>{t.event}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {!emptySections.has("positions") && (
+            <section id="positions" className="card detail-card">
+              <h2>主な立場・意見</h2>
+              <div className="position-grid">
+                {issue.positions.map((p, i) => (
+                  <div key={i} className={`position position-${p.stance}`}>
+                    <div className="position-head">
+                      <span className="position-stance">{stanceLabels[p.stance]}</span>
+                      <strong>{p.holder}</strong>
+                    </div>
+                    <p>{p.summary}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="muted small" style={{ marginTop: 10 }}>
+                主な主張を編集部が要約したもので、特定の立場を支持するものではありません。
               </p>
-            ))}
-          </section>
-
-          <section id="points" className="card detail-card">
-            <h2>主な論点</h2>
-            <ol className="point-list">
-              {issue.keyPoints.map((kp, i) => (
-                <li key={kp.title}>
-                  <span className="point-no">{i + 1}</span>
-                  <div>
-                    <h3>{kp.title}</h3>
-                    <p className="prose">{kp.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section id="timeline" className="card detail-card">
-            <h2>経緯</h2>
-            <ol className="timeline">
-              {issue.timeline.map((t) => (
-                <li key={t.date + t.event}>
-                  <time>{formatMonth(t.date)}</time>
-                  <span>{t.event}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section id="positions" className="card detail-card">
-            <h2>主な立場・意見</h2>
-            <div className="position-grid">
-              {issue.positions.map((p) => (
-                <div key={p.holder} className={`position position-${p.stance}`}>
-                  <div className="position-head">
-                    <span className="position-stance">{stanceLabels[p.stance]}</span>
-                    <strong>{p.holder}</strong>
-                  </div>
-                  <p>{p.summary}</p>
-                </div>
-              ))}
-            </div>
-            <p className="muted small" style={{ marginTop: 10 }}>
-              主な主張を編集部が要約したもので、特定の立場を支持するものではありません。
-            </p>
-          </section>
+            </section>
+          )}
 
           <CitizenInterestSection items={issue.citizenInterests} />
 
@@ -286,7 +307,7 @@ export default async function IssueDetailPage({ params }: Props) {
             <h2>目次</h2>
             <ol>
               {toc
-                .filter((t) => t.id !== "citizen-interest" || issue.citizenInterests.length > 0)
+                .filter((t) => !emptySections.has(t.id))
                 .map((t) => (
                 <li key={t.id}>
                   <a href={`#${t.id}`}>{t.label}</a>
@@ -333,23 +354,25 @@ export default async function IssueDetailPage({ params }: Props) {
             </dl>
           </section>
 
-          <section id="sources" className="card detail-card">
-            <h2>出典・資料</h2>
-            <ol className="source-list">
-              {issue.sources.map((s, i) => (
-                <li key={`${s.title}-${i}`} id={`source-${i}`}>
-                  <span className="muted small">[{i + 1}] </span>
-                  <a href={s.url} target="_blank" rel="noopener noreferrer">
-                    {s.title}
-                  </a>
-                  <div className="muted small">
-                    {s.publisher}
-                    {s.publishedAt && ` ・ ${formatDate(s.publishedAt)}`}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
+          {!emptySections.has("sources") && (
+            <section id="sources" className="card detail-card">
+              <h2>出典・資料</h2>
+              <ol className="source-list">
+                {issue.sources.map((s, i) => (
+                  <li key={`${s.title}-${i}`} id={`source-${i}`}>
+                    <span className="muted small">[{i + 1}] </span>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer">
+                      {s.title}
+                    </a>
+                    <div className="muted small">
+                      {s.publisher}
+                      {s.publishedAt && ` ・ ${formatDate(s.publishedAt)}`}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
 
           {related.length > 0 && (
             <section className="card detail-card">
